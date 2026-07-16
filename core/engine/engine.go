@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -161,7 +159,7 @@ func (e *Engine) Configure(c Config) error {
 		e.client.Close()
 		time.Sleep(1 * time.Second)
 	}
-	if c.IncomingPort <= 0 {
+	if c.IncomingPort < 0 {
 		return fmt.Errorf("Invalid incoming port (%d)", c.IncomingPort)
 	}
 
@@ -184,24 +182,25 @@ func (e *Engine) Configure(c Config) error {
 }
 
 func (e *Engine) NewMagnet(magnetURI string) error {
+	if e.client == nil {
+		return errors.New("engine is not configured")
+	}
+
 	// defensive: validate magnet and sanitize trackers
-	safe, err := sanitizeMagnet(magnetURI)
+	sanitized, err := sanitizeMagnet(magnetURI)
 	if err != nil {
 		return err
 	}
 
-	// recover from possible panics inside the client library
-	defer func() error {
-		if r := recover(); r != nil {
-			return fmt.Errorf("panic in AddMagnet: %v", r)
-		}
-		return nil
-	}()
-
-	tt, err := e.client.AddMagnet(safe)
-	if err != nil {
+	var tt *torrent.Torrent
+	if err := recoverAsError("AddMagnet", func() error {
+		var addErr error
+		tt, addErr = e.client.AddMagnet(sanitized.URI)
+		return addErr
+	}); err != nil {
 		return err
 	}
+
 	if err := e.newTorrent(tt, e.config.AutoStart); err != nil {
 		return err
 	}
@@ -219,18 +218,23 @@ func (e *Engine) NewMagnet(magnetURI string) error {
 }
 
 func (e *Engine) NewTorrent(spec *torrent.TorrentSpec) error {
-	// recover from panics in underlying library
-	defer func() error {
-		if r := recover(); r != nil {
-			return fmt.Errorf("panic in AddTorrentSpec: %v", r)
-		}
-		return nil
-	}()
+	if e.client == nil {
+		return errors.New("engine is not configured")
+	}
 
-	tt, _, err := e.client.AddTorrentSpec(spec)
-	if err != nil {
+	var (
+		tt *torrent.Torrent
+		ok bool
+	)
+	if err := recoverAsError("AddTorrentSpec", func() error {
+		var addErr error
+		tt, ok, addErr = e.client.AddTorrentSpec(spec)
+		_ = ok
+		return addErr
+	}); err != nil {
 		return err
 	}
+
 	if err := e.newTorrent(tt, e.config.AutoStart); err != nil {
 		return err
 	}
@@ -244,102 +248,6 @@ func (e *Engine) NewTorrent(spec *torrent.TorrentSpec) error {
 		e.enqueuePersist(persistOp{Op: "upsert", InfoHash: ih, Name: name, TorrentPath: "", DesiredState: desired})
 	}
 	return nil
-}
-
-// sanitizeMagnet removes invalid trackers and validates the magnet URI.
-// It returns a possibly modified magnet URI or an error if the input is invalid.
-func sanitizeMagnet(m string) (string, error) {
-	if strings.TrimSpace(m) == "" {
-		return "", errors.New("empty magnet URI")
-	}
-	if !strings.HasPrefix(m, "magnet:") {
-		return "", errors.New("invalid magnet URI: missing 'magnet:' scheme")
-	}
-	u, err := url.Parse(m)
-	if err != nil {
-		return "", fmt.Errorf("invalid magnet URI: %w", err)
-	}
-	// Ensure xt contains urn:btih
-	q := u.Query()
-	xts := q["xt"]
-	if len(xts) == 0 {
-		return "", errors.New("magnet URI missing xt parameter")
-	}
-	// Sanitize trackers: remove trackers with empty or unknown schemes
-	goodTr := []string{}
-	for _, tr := range q["tr"] {
-		tu, err := url.Parse(tr)
-		if err != nil || tu.Scheme == "" {
-			// skip invalid tracker
-			continue
-		}
-		// keep only http(s) and udp schemes commonly used by trackers
-		switch strings.ToLower(tu.Scheme) {
-		case "http", "https", "udp":
-			goodTr = append(goodTr, tr)
-		default:
-			// skip unknown scheme
-		}
-	}
-	// Rebuild query with sanitized trackers
-	newQ := url.Values{}
-	for _, xt := range xts {
-		newQ.Add("xt", xt)
-	}
-	if dn := q.Get("dn"); dn != "" {
-		newQ.Set("dn", dn)
-	}
-	for _, tr := range goodTr {
-		newQ.Add("tr", tr)
-	}
-	u.RawQuery = newQ.Encode()
-	return u.String(), nil
-}
-
-// SanitizeMagnet is an exported wrapper that returns the sanitized magnet URI
-// along with a list of dropped trackers (for user-facing warnings).
-func SanitizeMagnet(m string) (string, []string, error) {
-	if strings.TrimSpace(m) == "" {
-		return "", nil, errors.New("empty magnet URI")
-	}
-	if !strings.HasPrefix(m, "magnet:") {
-		return "", nil, errors.New("invalid magnet URI: missing 'magnet:' scheme")
-	}
-	u, err := url.Parse(m)
-	if err != nil {
-		return "", nil, fmt.Errorf("invalid magnet URI: %w", err)
-	}
-	q := u.Query()
-	if len(q["xt"]) == 0 {
-		return "", nil, errors.New("magnet URI missing xt parameter")
-	}
-	goodTr := []string{}
-	dropped := []string{}
-	for _, tr := range q["tr"] {
-		tu, err := url.Parse(tr)
-		if err != nil || tu.Scheme == "" {
-			dropped = append(dropped, tr)
-			continue
-		}
-		switch strings.ToLower(tu.Scheme) {
-		case "http", "https", "udp":
-			goodTr = append(goodTr, tr)
-		default:
-			dropped = append(dropped, tr)
-		}
-	}
-	newQ := url.Values{}
-	for _, xt := range q["xt"] {
-		newQ.Add("xt", xt)
-	}
-	if dn := q.Get("dn"); dn != "" {
-		newQ.Set("dn", dn)
-	}
-	for _, tr := range goodTr {
-		newQ.Add("tr", tr)
-	}
-	u.RawQuery = newQ.Encode()
-	return u.String(), dropped, nil
 }
 
 func (e *Engine) newTorrent(tt *torrent.Torrent, desiredStart bool) error {

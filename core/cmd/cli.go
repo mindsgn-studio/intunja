@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -38,10 +39,10 @@ type Model struct {
 	height      int
 
 	// Torrent list
-	torrents      map[string]*engine.Torrent
-	selectedIdx   int
-	selectedInfo  string // Track selected torrent by info hash
-	torrentKeys   []string // Ordered list of info hashes
+	torrents     map[string]*engine.Torrent
+	selectedIdx  int
+	selectedInfo string   // Track selected torrent by info hash
+	torrentKeys  []string // Ordered list of info hashes
 
 	// Components
 	mainTable   table.Model
@@ -696,6 +697,11 @@ func truncate(s string, max int) string {
 }
 
 func Run(configPath string, version string) error {
+	args := flag.Args()
+	if len(args) > 0 && args[0] == "bridge" {
+		return runBridge(configPath, version)
+	}
+
 	// Support daemon subcommands: daemon start|stop|status|run
 	/*
 		if len(os.Args) >= 2 && os.Args[1] == "daemon" {
@@ -816,45 +822,12 @@ func Run(configPath string, version string) error {
 	e = engine.New()
 	//}
 
-	config := engine.Config{
-		AutoStart:         true,
-		DisableEncryption: false,
-		DownloadDirectory: "./downloads",
-		EnableUpload:      true,
-		EnableSeeding:     true,
-		IncomingPort:      50007,
+	runtime, err := newLocalRuntime(configPath)
+	if err != nil {
+		return err
 	}
-
-	if err := os.MkdirAll(config.DownloadDirectory, 0755); err != nil {
-		return fmt.Errorf("failed to create download directory: %w", err)
-	}
-
-	// Only configure local engine; remote engine will forward configure calls
-	if _, ok := e.(*engine.RemoteEngine); !ok {
-		// attach persister (DB file in download dir)
-		dbPath := filepath.Join(config.DownloadDirectory, "intunja.db")
-		if p, err := engine.NewPersister(dbPath); err == nil {
-			e.AttachPersister(p)
-			if err := e.Configure(config); err != nil {
-				return fmt.Errorf("failed to configure engine: %w", err)
-			}
-			e.RehydrateFromPersister()
-			defer func() {
-				e.DetachPersister()
-				p.Close()
-			}()
-		} else {
-			fmt.Printf("warning: could not open persister: %v\n", err)
-			if err := e.Configure(config); err != nil {
-				return fmt.Errorf("failed to configure engine: %w", err)
-			}
-		}
-	} else {
-		// send configuration to remote daemon
-		if err := e.Configure(config); err != nil {
-			return fmt.Errorf("failed to configure remote engine: %w", err)
-		}
-	}
+	defer runtime.cleanup()
+	e = runtime.engine
 
 	model := NewModel(e)
 	p := tea.NewProgram(model, tea.WithAltScreen())

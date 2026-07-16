@@ -60,6 +60,12 @@ go build -o intunja
 # Run
 ./intunja
 
+# Build the React/Ink TUI
+cd tui
+npm install
+npm run build
+npm start
+
 Developer onboarding and tests
 - See the engineering onboarding guide: [docs/engineering_onboarding.md](docs/engineering_onboarding.md)
 - Test plan: [docs/test_plan.md](docs/test_plan.md)
@@ -90,6 +96,20 @@ engine instance in-process.
 1. The application will create a `downloads` directory in the current folder
 2. Default port: `50007` (can be changed in settings)
 3. Press `a` to add your first torrent
+
+### React/Ink TUI
+
+The repo now includes a parallel terminal UI built with TypeScript, React, and Ink in [`tui/`](tui). It starts the Go torrent engine through a JSON stdio bridge, so the torrent logic stays in Go while the terminal interface lives in React.
+
+```bash
+cd core
+go build -o intunja .
+
+cd ../tui
+npm install
+npm run build
+npm start
+```
 
 ---
 
@@ -189,6 +209,9 @@ Configuration can be modified in two ways:
 
 ```
 intunja/
+├── tui/
+│   ├── src/index.tsx    # Ink + React terminal UI
+│   └── src/bridge.ts    # Spawns and talks to the Go bridge
 ├── cmd/
 │   └── cli.go           # CLI implementation with Bubble Tea
 ├── engine/
