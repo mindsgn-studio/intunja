@@ -57,7 +57,9 @@ func (torrent *Torrent) updateLoaded(t *torrent.Torrent) {
 		path := f.Path()
 		file := torrent.Files[i]
 		if file == nil {
-			file = &File{Path: path}
+			// Files are wanted by default once metadata loads; StartTorrent
+			// (DownloadAll) and StopFile (priority none) act on this flag.
+			file = &File{Path: path, Started: true}
 			torrent.Files[i] = file
 		}
 		chunks := f.State()

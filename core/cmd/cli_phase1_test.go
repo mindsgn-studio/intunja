@@ -19,6 +19,7 @@ type fakeEngine struct {
 func (f *fakeEngine) Config() engine.Config                   { return engine.Config{} }
 func (f *fakeEngine) Configure(engine.Config) error           { return nil }
 func (f *fakeEngine) NewMagnet(string) error                  { return nil }
+func (f *fakeEngine) NewTorrentFile(string) error             { return nil }
 func (f *fakeEngine) NewTorrent(*torrent.TorrentSpec) error   { return nil }
 func (f *fakeEngine) GetTorrents() map[string]*engine.Torrent { return f.torrents }
 func (f *fakeEngine) StartTorrent(ih string) error            { f.started = append(f.started, ih); return nil }

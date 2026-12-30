@@ -7,6 +7,7 @@ type EngineInterface interface {
 	Configure(Config) error
 	NewMagnet(string) error
 	NewTorrent(*torrent.TorrentSpec) error
+	NewTorrentFile(string) error
 	GetTorrents() map[string]*Torrent
 	StartTorrent(string) error
 	StopTorrent(string) error

@@ -113,8 +113,9 @@ func TestMagnetSurvivesGetTorrentsAndRestart(t *testing.T) {
 	}
 }
 
-// startSeeder returns a client seeding a small generated file, plus its infohash and magnet.
-func startSeeder(t *testing.T) (*torrent.Client, string, string) {
+// startSeeder returns a client seeding a small generated file, plus its
+// infohash, magnet link and the path of its .torrent file on disk.
+func startSeeder(t *testing.T) (*torrent.Client, string, string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	content := strings.Repeat("hello, intunja\n", 4096) // ~60KiB
@@ -156,7 +157,16 @@ func startSeeder(t *testing.T) (*torrent.Client, string, string) {
 	}
 	st.VerifyData()
 	ih := mi.HashInfoBytes().HexString()
-	return seeder, ih, "magnet:?xt=urn:btih:" + ih
+	torrentPath := filepath.Join(t.TempDir(), "greeting.torrent")
+	f, err := os.Create(torrentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := mi.Write(f); err != nil {
+		t.Fatal(err)
+	}
+	return seeder, ih, "magnet:?xt=urn:btih:" + ih, torrentPath
 }
 
 func engineTorrent(t *testing.T, e *Engine, ih string) *torrent.Torrent {
@@ -180,7 +190,7 @@ func mustHash(t *testing.T, ih string) (h [20]byte) {
 }
 
 func TestPauseThenResumeKeepsTorrent(t *testing.T) {
-	seeder, ih, magnet := startSeeder(t)
+	seeder, ih, magnet, _ := startSeeder(t)
 	e, _ := newTestEngine(t, testConfig(t, false), "")
 	defer e.DetachPersister()
 
@@ -196,7 +206,10 @@ func TestPauseThenResumeKeepsTorrent(t *testing.T) {
 	if err := e.StartTorrent(ih); err != nil {
 		t.Fatal(err)
 	}
+	// Re-add the seeder peer while waiting: under full-suite load the
+	// initial connection can drop before metadata/data transfer finishes.
 	waitFor(t, "download complete", func() bool {
+		engineTorrent(t, e, ih).AddClientPeer(seeder)
 		torr, ok := e.GetTorrents()[ih]
 		return ok && torr.Percent >= 100
 	})
@@ -217,7 +230,7 @@ func TestPauseThenResumeKeepsTorrent(t *testing.T) {
 }
 
 func TestStoppedStaysStoppedAfterRestart(t *testing.T) {
-	seeder, ih, magnet := startSeeder(t)
+	seeder, ih, magnet, _ := startSeeder(t)
 	dbPath := filepath.Join(t.TempDir(), "intunja.db")
 
 	p, err := NewPersister(dbPath)
