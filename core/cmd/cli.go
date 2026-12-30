@@ -38,10 +38,11 @@ type Model struct {
 	height      int
 
 	// Torrent list
-	torrents     map[string]*engine.Torrent
-	selectedIdx  int
-	selectedInfo string   // Track selected torrent by info hash
-	torrentKeys  []string // Ordered list of info hashes
+	torrents      map[string]*engine.Torrent
+	selectedIdx   int
+	selectedInfo  string   // Track selected torrent by info hash
+	torrentKeys   []string // Ordered list of info hashes
+	pendingDelete string   // infohash awaiting a second 'd' to confirm, "" if none
 
 	// Components
 	mainTable   table.Model
@@ -239,34 +240,7 @@ func (m Model) renderMainView() string {
 		config.IncomingPort,
 	))
 
-	// Build table rows with safety checks
-	rows := make([]table.Row, 0, len(m.torrentKeys))
-	for _, key := range m.torrentKeys {
-		t := m.torrents[key]
-		if t == nil {
-			// Skip nil torrents (can happen during deletion)
-			continue
-		}
-
-		status := "Stopped"
-		if t.Started {
-			status = "Active"
-		}
-		if !t.Loaded {
-			status = "Loading..."
-		}
-
-		rows = append(rows, table.Row{
-			truncate(t.Name, 40),
-			fmt.Sprintf("%.1f%%", t.Percent),
-			formatBytes(t.Size),
-			formatBytes(int64(t.DownloadRate)) + "/s",
-			status,
-		})
-	}
-
-	// Always set rows (even if empty)
-	m.mainTable.SetRows(rows)
+	rows := m.buildRows()
 
 	tableView := m.mainTable.View()
 
@@ -412,6 +386,10 @@ func (m Model) renderInputMode() string {
 
 // handleKeyPress processes keyboard input
 func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// Any key other than the confirming 'd' cancels a pending delete.
+	if m.pendingDelete != "" && msg.String() != "d" {
+		m.pendingDelete = ""
+	}
 	switch msg.String() {
 	case "q", "ctrl+c":
 		return m, tea.Quit
@@ -499,11 +477,19 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "d":
-		// Delete torrent
+		// Delete torrent, but only after a confirming second press on the
+		// same selected torrent.
 		if len(m.torrentKeys) > 0 && m.selectedIdx >= 0 && m.selectedIdx < len(m.torrentKeys) {
 			key := m.torrentKeys[m.selectedIdx]
 			t := m.torrents[key]
 			if t != nil {
+				if m.pendingDelete != key {
+					m.pendingDelete = key
+					m.statusMsg = fmt.Sprintf("Press d again to delete %q (any other key cancels)", truncate(t.Name, 40))
+					m.statusStyle = m.styles.Error
+					return m, nil
+				}
+				m.pendingDelete = ""
 				torrentName := t.Name
 				if err := m.engine.DeleteTorrent(key); err != nil {
 					m.statusMsg = fmt.Sprintf("Error deleting torrent: %v", err)
@@ -609,6 +595,34 @@ func (m Model) handleInputMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// buildRows renders the current torrents as table rows. It is called from
+// Update (via updateTorrentStats) and from View; rows must be set during
+// Update so the table's cursor/selection always matches the acted-on row.
+func (m Model) buildRows() []table.Row {
+	rows := make([]table.Row, 0, len(m.torrentKeys))
+	for _, key := range m.torrentKeys {
+		t := m.torrents[key]
+		if t == nil {
+			continue
+		}
+		status := "Stopped"
+		if t.Started {
+			status = "Active"
+		}
+		if !t.Loaded {
+			status = "Loading..."
+		}
+		rows = append(rows, table.Row{
+			truncate(t.Name, 40),
+			fmt.Sprintf("%.1f%%", t.Percent),
+			formatBytes(t.Size),
+			formatBytes(int64(t.DownloadRate)) + "/s",
+			status,
+		})
+	}
+	return rows
+}
+
 func (m *Model) updateTorrentStats() {
 	// Preserve current selection
 	var currentSelectedInfo string
@@ -665,6 +679,7 @@ func (m *Model) updateTorrentStats() {
 		}
 		m.mainTable.SetCursor(m.selectedIdx)
 	}
+	m.mainTable.SetRows(m.buildRows())
 }
 
 type tickMsg time.Time
