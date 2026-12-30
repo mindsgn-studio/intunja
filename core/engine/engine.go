@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/anacrolix/torrent"
@@ -318,11 +320,6 @@ func desiredState(started bool) string {
 	return "stopped"
 }
 
-<<<<<<< HEAD
-func (e *Engine) NewMagnet(magnetURI string) (err error) {
-	// defensive: validate magnet and sanitize trackers
-	sanitized, err := sanitizeMagnet(magnetURI)
-=======
 func (e *Engine) NewMagnet(magnetURI string) error {
 	return e.NewMagnetAt(magnetURI, "")
 }
@@ -332,7 +329,6 @@ func (e *Engine) NewMagnet(magnetURI string) error {
 // DownloadDirectory.
 func (e *Engine) NewMagnetAt(magnetURI, destination string) (err error) {
 	safe, err := sanitizeMagnet(magnetURI)
->>>>>>> 5757f1d401f4391dcbce85189ed284d698101e39
 	if err != nil {
 		return err
 	}
