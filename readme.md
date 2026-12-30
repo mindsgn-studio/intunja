@@ -4,7 +4,7 @@ A powerful, terminal-based BitTorrent client built with Go and Bubble Tea. Origi
 
 ![Version](https://img.shields.io/badge/version-0.0.1-blue.svg)
 ![Go](https://img.shields.io/badge/Go-1.21+-00ADD8.svg)
-![License](https://img.shields.io/badge/license-MIT-green.svg)
+![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)
 
 ---
 
@@ -440,7 +440,7 @@ go build -o intunja
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is licensed under the GNU Affero General Public License v3.0 or later - see the LICENSE file for details, and NOTICE for the origin of the parts of `core/engine` derived from jpillora/cloud-torrent.
 
 ---
 

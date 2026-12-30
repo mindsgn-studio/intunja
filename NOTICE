@@ -1,0 +1,15 @@
+Intunja
+
+Copyright (C) 2026 MINDSGN STUDIO (PTY) LTD
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. See the LICENSE file
+for the full text.
+
+Portions of core/engine (engine.go, torrent.go, config.go) are derived
+from github.com/jpillora/cloud-torrent (v0.9.5), copyright Jaime
+Pillora, licensed under the GNU Affero General Public License v3.0.
+cloud-torrent has been under AGPL-3.0 since 2017-08-24 (commit
+6a050c2, replacing Creative Commons BY-NC 3.0).
