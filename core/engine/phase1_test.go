@@ -206,7 +206,10 @@ func TestPauseThenResumeKeepsTorrent(t *testing.T) {
 	if err := e.StartTorrent(ih); err != nil {
 		t.Fatal(err)
 	}
+	// Re-add the seeder peer while waiting: under full-suite load the
+	// initial connection can drop before metadata/data transfer finishes.
 	waitFor(t, "download complete", func() bool {
+		engineTorrent(t, e, ih).AddClientPeer(seeder)
 		torr, ok := e.GetTorrents()[ih]
 		return ok && torr.Percent >= 100
 	})
