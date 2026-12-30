@@ -11,7 +11,7 @@ import (
 const version = "0.0.1"
 
 func main() {
-	configPath := flag.String("config", "config.json", "Path to configuration file")
+	configPath := flag.String("config", "", "Path to configuration file (default: per-user config directory)")
 	showVersion := flag.Bool("version", false, "Show version information")
 
 	flag.Parse()

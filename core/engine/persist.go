@@ -20,6 +20,9 @@ func NewPersister(dsn string) (*Persister, error) {
 	if err != nil {
 		return nil, err
 	}
+	// SQLite allows one writer at a time; a single connection serializes
+	// access instead of surfacing SQLITE_BUSY under concurrent use.
+	db.SetMaxOpenConns(1)
 	p := &Persister{db: db}
 	if err := p.initSchema(); err != nil {
 		db.Close()
@@ -57,12 +60,14 @@ CREATE TABLE IF NOT EXISTS torrents (
 
 func (p *Persister) UpsertTorrent(infohash, name, magnet, torrentPath, desiredState string) error {
 	now := time.Now().UTC()
+	// Never overwrite a stored magnet/torrent_path (or name) with an empty
+	// value: callers that only know the infohash upsert with empty strings.
 	_, err := p.db.Exec(`INSERT INTO torrents(infohash,name,magnet,torrent_path,desired_state,added_at,updated_at)
 VALUES(?,?,?,?,?,?,?)
 ON CONFLICT(infohash) DO UPDATE SET
-  name=excluded.name,
-  magnet=excluded.magnet,
-  torrent_path=excluded.torrent_path,
+  name=CASE WHEN excluded.name <> '' THEN excluded.name ELSE torrents.name END,
+  magnet=CASE WHEN excluded.magnet <> '' THEN excluded.magnet ELSE torrents.magnet END,
+  torrent_path=CASE WHEN excluded.torrent_path <> '' THEN excluded.torrent_path ELSE torrents.torrent_path END,
   desired_state=excluded.desired_state,
   updated_at=excluded.updated_at`, infohash, name, magnet, torrentPath, desiredState, now, now)
 	if err != nil {

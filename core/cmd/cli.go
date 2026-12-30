@@ -39,10 +39,11 @@ type Model struct {
 	height      int
 
 	// Torrent list
-	torrents     map[string]*engine.Torrent
-	selectedIdx  int
-	selectedInfo string   // Track selected torrent by info hash
-	torrentKeys  []string // Ordered list of info hashes
+	torrents      map[string]*engine.Torrent
+	selectedIdx   int
+	selectedInfo  string   // Track selected torrent by info hash
+	torrentKeys   []string // Ordered list of info hashes
+	pendingDelete string   // infohash awaiting a second 'd' to confirm, "" if none
 
 	// Components
 	mainTable   table.Model
@@ -139,7 +140,7 @@ func NewModel(e engine.EngineInterface) Model {
 	// Create text input
 	ti := textinput.New()
 	ti.Placeholder = "Enter text..."
-	ti.CharLimit = 500
+	ti.CharLimit = 8192
 	ti.Width = 80
 
 	return Model{
@@ -240,34 +241,7 @@ func (m Model) renderMainView() string {
 		config.IncomingPort,
 	))
 
-	// Build table rows with safety checks
-	rows := make([]table.Row, 0, len(m.torrentKeys))
-	for _, key := range m.torrentKeys {
-		t := m.torrents[key]
-		if t == nil {
-			// Skip nil torrents (can happen during deletion)
-			continue
-		}
-
-		status := "Stopped"
-		if t.Started {
-			status = "Active"
-		}
-		if !t.Loaded {
-			status = "Loading..."
-		}
-
-		rows = append(rows, table.Row{
-			truncate(t.Name, 40),
-			fmt.Sprintf("%.1f%%", t.Percent),
-			formatBytes(t.Size),
-			formatBytes(int64(t.DownloadRate)) + "/s",
-			status,
-		})
-	}
-
-	// Always set rows (even if empty)
-	m.mainTable.SetRows(rows)
+	rows := m.buildRows()
 
 	tableView := m.mainTable.View()
 
@@ -413,6 +387,10 @@ func (m Model) renderInputMode() string {
 
 // handleKeyPress processes keyboard input
 func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// Any key other than the confirming 'd' cancels a pending delete.
+	if m.pendingDelete != "" && msg.String() != "d" {
+		m.pendingDelete = ""
+	}
 	switch msg.String() {
 	case "q", "ctrl+c":
 		return m, tea.Quit
@@ -500,11 +478,19 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "d":
-		// Delete torrent
+		// Delete torrent, but only after a confirming second press on the
+		// same selected torrent.
 		if len(m.torrentKeys) > 0 && m.selectedIdx >= 0 && m.selectedIdx < len(m.torrentKeys) {
 			key := m.torrentKeys[m.selectedIdx]
 			t := m.torrents[key]
 			if t != nil {
+				if m.pendingDelete != key {
+					m.pendingDelete = key
+					m.statusMsg = fmt.Sprintf("Press d again to delete %q (any other key cancels)", truncate(t.Name, 40))
+					m.statusStyle = m.styles.Error
+					return m, nil
+				}
+				m.pendingDelete = ""
 				torrentName := t.Name
 				if err := m.engine.DeleteTorrent(key); err != nil {
 					m.statusMsg = fmt.Sprintf("Error deleting torrent: %v", err)
@@ -589,8 +575,15 @@ func (m Model) handleInputMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, textinput.Blink
 			}
 
-			m.statusMsg = "Torrent file support coming soon"
-			m.statusStyle = m.styles.Error
+			if err := m.engine.NewTorrentFile(value); err != nil {
+				m.statusMsg = fmt.Sprintf("Error adding torrent file: %v", err)
+				m.statusStyle = m.styles.Error
+				m.inputMode = true
+				m.textInput.Focus()
+				return m, textinput.Blink
+			}
+			m.statusMsg = "Torrent file added successfully!"
+			m.statusStyle = m.styles.Success
 		}
 
 		return m, nil
@@ -608,6 +601,34 @@ func (m Model) handleInputMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.textInput, cmd = m.textInput.Update(msg)
 	return m, cmd
+}
+
+// buildRows renders the current torrents as table rows. It is called from
+// Update (via updateTorrentStats) and from View; rows must be set during
+// Update so the table's cursor/selection always matches the acted-on row.
+func (m Model) buildRows() []table.Row {
+	rows := make([]table.Row, 0, len(m.torrentKeys))
+	for _, key := range m.torrentKeys {
+		t := m.torrents[key]
+		if t == nil {
+			continue
+		}
+		status := "Stopped"
+		if t.Started {
+			status = "Active"
+		}
+		if !t.Loaded {
+			status = "Loading..."
+		}
+		rows = append(rows, table.Row{
+			truncate(t.Name, 40),
+			fmt.Sprintf("%.1f%%", t.Percent),
+			formatBytes(t.Size),
+			formatBytes(int64(t.DownloadRate)) + "/s",
+			status,
+		})
+	}
+	return rows
 }
 
 func (m *Model) updateTorrentStats() {
@@ -666,6 +687,7 @@ func (m *Model) updateTorrentStats() {
 		}
 		m.mainTable.SetCursor(m.selectedIdx)
 	}
+	m.mainTable.SetRows(m.buildRows())
 }
 
 type tickMsg time.Time
@@ -697,223 +719,46 @@ func truncate(s string, max int) string {
 }
 
 func Run(configPath string, version string) error {
-	args := flag.Args()
-	if len(args) > 0 && args[0] == "bridge" {
-		return runBridge(configPath, version)
-	}
+	paths := resolvePaths(configPath)
 
-	// Support daemon subcommands: daemon start|stop|status|run
-	/*
-		if len(os.Args) >= 2 && os.Args[1] == "daemon" {
-			if len(os.Args) >= 3 {
-				switch os.Args[2] {
-				case "start":
-					if err := daemonStart(); err != nil {
-						return fmt.Errorf("failed to start daemon: %w", err)
-					}
-					fmt.Println("daemon started")
-					return nil
-				case "stop":
-					if err := daemonStop(); err != nil {
-						return fmt.Errorf("failed to stop daemon: %w", err)
-					}
-					fmt.Println("daemon stopped")
-					return nil
-				case "status":
-					alive, pid := daemonStatus()
-					if pid == 0 {
-						fmt.Println("no daemon pid file")
-					} else if alive {
-						fmt.Printf("daemon running (pid=%d)\n", pid)
-					} else {
-						fmt.Printf("daemon not running (stale pid=%d)\n", pid)
-					}
-					return nil
-				case "run":
-					// Run server in foreground (daemon child)
-					s := &server.Server{Port: 8080, Open: false, ConfigPath: configPath}
-					return s.Run(version)
-				default:
-					return fmt.Errorf("unknown daemon subcommand: %s", os.Args[2])
-				}
-			}
-			return fmt.Errorf("missing daemon subcommand: start|stop|status|run")
-		}
-	*/
-
-	// Provide a headless (non-interactive) mode for automated tests:
-	// `./intunja headless` will run a simple loop that fetches torrent state
-	// from local or remote engine and prints a summary. It does not take
-	// control of the terminal.
-	/*
-		if len(os.Args) >= 2 && os.Args[1] == "headless" {
-			var e engine.EngineInterface
-			if alive, _ := daemonStatus(); alive {
-				e = engine.NewRemoteEngine("http://localhost:8080")
-			} else {
-				e = engine.New()
-			}
-
-			config := engine.Config{
-				AutoStart:         true,
-				DisableEncryption: false,
-				DownloadDirectory: "./downloads",
-				EnableUpload:      true,
-				EnableSeeding:     true,
-				IncomingPort:      50007,
-			}
-
-			if _, ok := e.(*engine.RemoteEngine); !ok {
-				// attach persister (DB file in download dir)
-				dbPath := filepath.Join(config.DownloadDirectory, "intunja.db")
-				if p, err := engine.NewPersister(dbPath); err == nil {
-					e.AttachPersister(p)
-					// configure engine then rehydrate persisted torrents
-					if err := e.Configure(config); err != nil {
-						return fmt.Errorf("failed to configure engine: %w", err)
-					}
-					e.RehydrateFromPersister()
-					defer func() {
-						e.DetachPersister()
-						p.Close()
-					}()
-				} else {
-					fmt.Printf("warning: could not open persister: %v\n", err)
-					if err := e.Configure(config); err != nil {
-						return fmt.Errorf("failed to configure engine: %w", err)
-					}
-				}
-			} else {
-				if err := e.Configure(config); err != nil {
-					return fmt.Errorf("failed to configure remote engine: %w", err)
-				}
-			}
-
-			sigc := make(chan os.Signal, 1)
-			signal.Notify(sigc, syscall.SIGINT, syscall.SIGTERM)
-			ticker := time.NewTicker(time.Second)
-			defer ticker.Stop()
-			fmt.Println("headless mode started; press Ctrl+C to stop")
-			for {
-				select {
-				case <-ticker.C:
-					ts := e.GetTorrents()
-					if ts == nil {
-						fmt.Println(time.Now().Format(time.RFC3339), "torrents=0")
-					} else {
-						fmt.Println(time.Now().Format(time.RFC3339), "torrents=", len(ts))
-					}
-				case <-sigc:
-					fmt.Println("headless mode stopping")
-					return nil
-				}
-			}
-		}
-	*/
-
-	// If daemon running, use remote engine proxy to avoid binding ports locally
-	var e engine.EngineInterface
-	/*
-		if alive, _ := daemonStatus(); alive {
-			// remote server listens on http://localhost:8080 (daemon run uses 8080)
-			e = engine.NewRemoteEngine("http://localhost:8080")
-		} else {
-	*/
-	e = engine.New()
-	//}
-
-	runtime, err := newLocalRuntime(configPath)
+	config, err := loadConfig(paths.ConfigPath)
 	if err != nil {
 		return err
 	}
-	defer runtime.cleanup()
-	e = runtime.engine
+
+	// Migrate a database created by older versions next to the launch
+	// directory (./downloads/intunja.db) into the per-user location.
+	if err := migrateLegacyDB(filepath.Join("downloads", "intunja.db"), paths.DBPath); err != nil {
+		return fmt.Errorf("migrate legacy database: %w", err)
+	}
+
+	for _, dir := range []string{config.DownloadDirectory, config.TorrentStoreDirectory, filepath.Dir(paths.DBPath)} {
+		if dir == "" {
+			continue
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("create directory %s: %w", dir, err)
+		}
+	}
+
+	e := engine.New()
+	persister, err := engine.NewPersister(paths.DBPath)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer persister.Close()
+	e.AttachPersister(persister)
+	defer e.DetachPersister()
+
+	if err := e.Configure(config); err != nil {
+		return fmt.Errorf("failed to configure engine: %w", err)
+	}
+	e.RehydrateFromPersister()
 
 	model := NewModel(e)
-	p := tea.NewProgram(model, tea.WithAltScreen())
-
-	if _, err := p.Run(); err != nil {
+	program := tea.NewProgram(model, tea.WithAltScreen())
+	if _, err := program.Run(); err != nil {
 		return fmt.Errorf("error running TUI: %w", err)
 	}
-
 	return nil
 }
-
-/*
-func pidFilePath() string {
-	return filepath.Join(os.TempDir(), "intunja-daemon.pid")
-}
-
-func daemonStart() error {
-	pidfile := pidFilePath()
-	if b, err := ioutil.ReadFile(pidfile); err == nil && len(b) > 0 {
-		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
-			if p, err := os.FindProcess(pid); err == nil {
-				// try signal 0
-				if err := p.Signal(syscall.Signal(0)); err == nil {
-					return fmt.Errorf("daemon already running (pid=%d)", pid)
-				}
-			}
-		}
-	}
-
-	cmd := exec.Command(os.Args[0], "daemon", "run")
-	cmd.Stdout = nil
-	cmd.Stderr = nil
-	cmd.Stdin = nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-
-	pid := cmd.Process.Pid
-	if err := ioutil.WriteFile(pidfile, []byte(strconv.Itoa(pid)), 0644); err != nil {
-		return err
-	}
-	return nil
-}
-
-func daemonStop() error {
-	pidfile := pidFilePath()
-	b, err := ioutil.ReadFile(pidfile)
-	if err != nil {
-		return fmt.Errorf("pid file not found")
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		return err
-	}
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return err
-	}
-	// send SIGTERM
-	if err := p.Signal(syscall.SIGTERM); err != nil {
-		return err
-	}
-	// remove pidfile
-	_ = os.Remove(pidfile)
-	return nil
-}
-
-func daemonStatus() (bool, int) {
-	pidfile := pidFilePath()
-	b, err := ioutil.ReadFile(pidfile)
-	if err != nil {
-		return false, 0
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		return false, 0
-	}
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return false, pid
-	}
-	if err := p.Signal(syscall.Signal(0)); err != nil {
-		return false, pid
-	}
-	return true, pid
-}
-*/
