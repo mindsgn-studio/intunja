@@ -1,3 +1,7 @@
 next.md
 .DS_Store
 /core/intunja
+
+/.mygo-keys/
+/build/
+/dist/
