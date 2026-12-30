@@ -745,7 +745,7 @@ func Run(configPath string, version string) error {
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	defer persister.Close()
+	defer func() { _ = persister.Close() }()
 	e.AttachPersister(persister)
 	defer e.DetachPersister()
 

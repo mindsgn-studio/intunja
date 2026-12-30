@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -22,7 +23,7 @@ func freePort(t *testing.T) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	return l.Addr().(*net.TCPAddr).Port
 }
 
@@ -39,6 +40,9 @@ func testConfig(t *testing.T, autoStart bool) Config {
 
 func newTestEngine(t *testing.T, cfg Config, dbPath string) (*Engine, *Persister) {
 	t.Helper()
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
 	e := New()
 	var p *Persister
 	if dbPath != "" {
@@ -49,9 +53,27 @@ func newTestEngine(t *testing.T, cfg Config, dbPath string) (*Engine, *Persister
 		}
 		e.AttachPersister(p)
 	}
-	if err := e.Configure(cfg); err != nil {
+	// Tests are hermetic: no DHT, no public trackers, no UPnP, no µTP,
+	// and listen only on loopback. The production Configure path is
+	// covered separately by Configure tests.
+	clientCfg := clientConfigFor(cfg)
+	clientCfg.NoDHT = true
+	clientCfg.DisableTrackers = true
+	clientCfg.NoDefaultPortForwarding = true
+	clientCfg.DisableUTP = true
+	clientCfg.ListenHost = torrent.LoopbackListenHost
+	client, err := torrent.NewClient(clientCfg)
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		e.DetachPersister()
+		client.Close()
+	})
+	e.mut.Lock()
+	e.client = client
+	e.config = cfg
+	e.mut.Unlock()
 	return e, p
 }
 
@@ -91,7 +113,7 @@ func TestMagnetSurvivesGetTorrentsAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer p2.Close()
+	defer func() { _ = p2.Close() }()
 	rows, err := p2.GetAllTorrents()
 	if err != nil {
 		t.Fatal(err)
@@ -155,14 +177,14 @@ func startSeeder(t *testing.T) (*torrent.Client, string, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.VerifyData()
+	_ = st.VerifyDataContext(context.Background())
 	ih := mi.HashInfoBytes().HexString()
 	torrentPath := filepath.Join(t.TempDir(), "greeting.torrent")
 	f, err := os.Create(torrentPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if err := mi.Write(f); err != nil {
 		t.Fatal(err)
 	}
@@ -240,12 +262,12 @@ func TestStoppedStaysStoppedAfterRestart(t *testing.T) {
 	if err := p.UpsertTorrent(ih, "greeting", magnet, "", "stopped"); err != nil {
 		t.Fatal(err)
 	}
-	p.Close()
+	_ = p.Close()
 
 	// AutoStart=true must NOT override the saved "stopped" state.
 	e, p2 := newTestEngine(t, testConfig(t, true), dbPath)
 	defer e.DetachPersister()
-	defer p2.Close()
+	defer func() { _ = p2.Close() }()
 	e.RehydrateFromPersister()
 	engineTorrent(t, e, ih).AddClientPeer(seeder)
 

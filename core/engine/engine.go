@@ -296,14 +296,14 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	tmp := dst + ".tmp"
 	out, err := os.Create(tmp)
 	if err != nil {
 		return err
 	}
 	if _, err := out.ReadFrom(in); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	if err := out.Close(); err != nil {
@@ -430,8 +430,7 @@ func (e *Engine) newTorrent(tt *torrent.Torrent, desiredStart bool) error {
 		case desiredStart && !manuallyStarted:
 			_ = e.StartTorrent(ih)
 		case manuallyStarted:
-			startUnderlying(tt)
-			applyFileStates(tt, states)
+			startUnderlying(tt, states)
 		default:
 			tt.DisallowDataDownload()
 			tt.DisallowDataUpload()
@@ -440,15 +439,35 @@ func (e *Engine) newTorrent(tt *torrent.Torrent, desiredStart bool) error {
 	return nil
 }
 
-// startUnderlying (re-)enables transfer on an underlying torrent. Safe to
-// call repeatedly and on a torrent that was paused with StopTorrent;
-// DownloadAll is a no-op without metadata, hence the Info check.
-func startUnderlying(tt *torrent.Torrent) {
+// startUnderlying (re-)enables transfer on an underlying torrent. Files
+// marked started are scheduled individually; files marked stopped keep no
+// priority, so a paused/stopped file is not fetched on resume. Without
+// metadata there are no files to schedule yet; the GotInfo goroutine calls
+// this again.
+func startUnderlying(tt *torrent.Torrent, states []fileState) {
+	if tt == nil {
+		return
+	}
 	tt.AllowDataDownload()
 	tt.AllowDataUpload()
-	if tt.Info() != nil {
-		tt.DownloadAll()
+	if tt.Info() == nil {
+		return
 	}
+	if len(states) == 0 {
+		tt.DownloadAll()
+		return
+	}
+	for _, s := range states {
+		if s.uf == nil {
+			continue
+		}
+		if s.started {
+			s.uf.Download()
+		} else {
+			s.uf.SetPriority(torrent.PiecePriorityNone)
+		}
+	}
+	applyFileStates(tt, states)
 }
 
 type fileState struct {
@@ -565,7 +584,7 @@ func (e *Engine) getTorrentLocked(infohash string) (*Torrent, error) {
 	}
 	t, ok := e.ts[ih.HexString()]
 	if !ok {
-		return nil, fmt.Errorf("Missing torrent %x", ih)
+		return nil, fmt.Errorf("missing torrent %x", ih)
 	}
 	return t, nil
 }
@@ -579,7 +598,7 @@ func (e *Engine) StartTorrent(infohash string) error {
 	}
 	if t.Started {
 		e.mut.Unlock()
-		return fmt.Errorf("Already started")
+		return fmt.Errorf("already started")
 	}
 	// Per-file wanted flags are left alone: files default to wanted, and
 	// StopFile may already have deselected some of them.
@@ -589,8 +608,7 @@ func (e *Engine) StartTorrent(infohash string) error {
 	e.mut.Unlock()
 
 	if tt != nil {
-		startUnderlying(tt)
-		applyFileStates(tt, states)
+		startUnderlying(tt, states)
 	}
 	return e.persist(persistOp{Op: "upsert", InfoHash: ih, Name: name, DesiredState: "started"})
 }
@@ -604,14 +622,9 @@ func (e *Engine) StopTorrent(infohash string) error {
 	}
 	if !t.Started {
 		e.mut.Unlock()
-		return fmt.Errorf("Already stopped")
+		return fmt.Errorf("already stopped")
 	}
 	t.Started = false
-	for _, f := range t.Files {
-		if f != nil {
-			f.Started = false
-		}
-	}
 	tt, ih, name := t.t, t.InfoHash, t.Name
 	e.mut.Unlock()
 
@@ -667,11 +680,11 @@ func (e *Engine) StartFile(infohash, filepath string) error {
 	f := e.findFileLocked(t, filepath)
 	if f == nil {
 		e.mut.Unlock()
-		return fmt.Errorf("Missing file %s", filepath)
+		return fmt.Errorf("missing file %s", filepath)
 	}
 	if f.Started {
 		e.mut.Unlock()
-		return fmt.Errorf("Already started")
+		return fmt.Errorf("already started")
 	}
 	t.Started = true
 	f.Started = true
@@ -682,10 +695,7 @@ func (e *Engine) StartFile(infohash, filepath string) error {
 	// loads there is no underlying file yet; StartTorrent's DownloadAll
 	// then covers it, and the Started flag above records the intent.
 	if uf != nil {
-		uf.Download() // file priority normal
-		if tt != nil {
-			tt.DownloadPieces(uf.BeginPieceIndex(), uf.EndPieceIndex())
-		}
+		uf.Download() // file priority normal; pieces become wanted
 	}
 	if tt != nil {
 		tt.AllowDataDownload()
@@ -704,11 +714,11 @@ func (e *Engine) StopFile(infohash, filepath string) error {
 	f := e.findFileLocked(t, filepath)
 	if f == nil {
 		e.mut.Unlock()
-		return fmt.Errorf("Missing file %s", filepath)
+		return fmt.Errorf("missing file %s", filepath)
 	}
 	if !f.Started {
 		e.mut.Unlock()
-		return fmt.Errorf("Already stopped")
+		return fmt.Errorf("already stopped")
 	}
 	f.Started = false
 	uf := f.f
@@ -720,7 +730,7 @@ func (e *Engine) StopFile(infohash, filepath string) error {
 	// Piece-level cancel is required because DownloadAll's piece-priority
 	// raise would otherwise override the file-level priority.
 	if uf != nil {
-		uf.Cancel() // SetPriority(PiecePriorityNone)
+		uf.SetPriority(torrent.PiecePriorityNone)
 	}
 	applyFileStates(tt, states)
 	return nil
@@ -730,10 +740,10 @@ func str2ih(str string) (metainfo.Hash, error) {
 	var ih metainfo.Hash
 	e, err := hex.Decode(ih[:], []byte(str))
 	if err != nil {
-		return ih, fmt.Errorf("Invalid hex string")
+		return ih, fmt.Errorf("invalid hex string")
 	}
 	if e != 20 {
-		return ih, fmt.Errorf("Invalid length")
+		return ih, fmt.Errorf("invalid length")
 	}
 	return ih, nil
 }

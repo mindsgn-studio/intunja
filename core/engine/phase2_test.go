@@ -100,7 +100,7 @@ func TestTorrentFileAddAndRestore(t *testing.T) {
 		t.Fatalf("torrent %s not added from .torrent file", ih)
 	}
 	e.DetachPersister()
-	p.Close()
+	_ = p.Close()
 
 	rows := readRows(t, dbPath)
 	if len(rows) != 1 || rows[0]["torrent_path"] == "" {
@@ -120,7 +120,7 @@ func TestTorrentFileAddAndRestore(t *testing.T) {
 	cfg2.TorrentStoreDirectory = storeDir
 	e2, p2 := newTestEngine(t, cfg2, dbPath)
 	defer e2.DetachPersister()
-	defer p2.Close()
+	defer func() { _ = p2.Close() }()
 	e2.RehydrateFromPersister()
 	if _, ok := e2.GetTorrents()[ih]; !ok {
 		t.Fatalf("torrent %s not restored from stored .torrent after restart", ih)
@@ -133,7 +133,7 @@ func readRows(t *testing.T, dbPath string) []map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer p.Close()
+	defer func() { _ = p.Close() }()
 	rows, err := p.GetAllTorrents()
 	if err != nil {
 		t.Fatal(err)

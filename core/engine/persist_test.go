@@ -9,7 +9,7 @@ func TestPersisterUpsertAndGet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to open persister: %v", err)
 	}
-	defer p.Close()
+	defer func() { _ = p.Close() }()
 
 	if err := p.UpsertTorrent("ih1", "name1", "magnet:?xt=urn:btih:abc", "", "started"); err != nil {
 		t.Fatalf("upsert failed: %v", err)
