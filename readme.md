@@ -6,7 +6,7 @@ magnet link or `.torrent` file, watch live progress, and resume after a
 restart — downloads, configuration and torrent state are kept in per-user
 directories, not in the folder you launch from.
 
-![Version](https://img.shields.io/badge/version-0.0.1-blue.svg)
+![Version](https://img.shields.io/github/v/release/mindsgn-studio/intunja)
 ![Go](https://img.shields.io/badge/Go-1.25.4-00ADD8.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)
 
@@ -122,7 +122,15 @@ gofmt -l .
 go vet ./...
 go test -race ./...
 go build ./...
+# Version is injected at build time:
+go build -ldflags "-X main.version=v0.1.0" -o intunja .
+./intunja --version
 ```
+
+CI runs the same checks on pull requests and pushes to `main`, and builds
+with `CGO_ENABLED=0` for Linux and macOS on amd64 and arm64. Pushing a tag
+like `v0.1.0` runs the checks, publishes archives with checksums, and
+updates the Homebrew tap formula.
 
 Tests use only localhost peers (a local seeder serving a generated file);
 they do not depend on public trackers.
