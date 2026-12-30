@@ -144,4 +144,4 @@ GNU Affero General Public License v3.0 or later — see `LICENSE` and
 `NOTICE` (parts of `core/engine` are derived from
 jpillora/cloud-torrent, AGPL-3.0).
 
-**Made by MINDSGN STUDIO (PTY) LTD**
+**Made by PHUMZILE STUDIO (PTY) LTD**
