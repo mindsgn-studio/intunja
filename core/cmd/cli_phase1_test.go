@@ -10,16 +10,18 @@ import (
 )
 
 type fakeEngine struct {
-	torrents map[string]*engine.Torrent
-	started  []string
-	stopped  []string
-	deleted  []string
+	torrents    map[string]*engine.Torrent
+	started     []string
+	stopped     []string
+	deleted     []string
+	magnet      string
+	torrentFile string
 }
 
 func (f *fakeEngine) Config() engine.Config                   { return engine.Config{} }
 func (f *fakeEngine) Configure(engine.Config) error           { return nil }
-func (f *fakeEngine) NewMagnet(string) error                  { return nil }
-func (f *fakeEngine) NewTorrentFile(string) error             { return nil }
+func (f *fakeEngine) NewMagnet(s string) error                { f.magnet = s; return nil }
+func (f *fakeEngine) NewTorrentFile(s string) error           { f.torrentFile = s; return nil }
 func (f *fakeEngine) NewTorrent(*torrent.TorrentSpec) error   { return nil }
 func (f *fakeEngine) GetTorrents() map[string]*engine.Torrent { return f.torrents }
 func (f *fakeEngine) StartTorrent(ih string) error            { f.started = append(f.started, ih); return nil }
