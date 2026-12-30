@@ -11,33 +11,43 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: core
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Go (version from core/go.mod)
+      - name: Set up Go (version from go.mod)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: core/go.mod
-          cache-dependency-path: core/go.sum
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            core/go.sum
       - name: Check formatting
-        run: test -z "$(gofmt -l .)"
-      - name: Go vet
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          test -z "$(cd core && gofmt -l .)"
+      - name: Go vet (core)
+        working-directory: core
         run: go vet ./...
-      - name: Lint
+      - name: Go vet (desktop)
+        run: go vet ./...
+      - name: MyGo native UI check
+        run: go tool mygo vet
+      - name: Lint core
         uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.16.0
           working-directory: core
-      - name: Test with race detector
+      - name: Core tests with race detector
+        working-directory: core
         run: go test -race ./...
-      - name: Build
+      - name: Build core
+        working-directory: core
         run: go build ./...
+      - name: Desktop and settings tests with race detector
+        run: go test -race ./...
 
-  build:
-    name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+  cli-build:
+    name: cli ${{ matrix.goos }}/${{ matrix.goarch }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -64,3 +74,56 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: go build -trimpath -o "$RUNNER_TEMP/intunja-${{ matrix.goos }}-${{ matrix.goarch }}" .
+
+  desktop-compile:
+    name: desktop ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+          - { goos: windows, goarch: arm64 }
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Go (version from go.mod)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            core/go.sum
+      - name: Cross-compile desktop executable
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -trimpath -o "$RUNNER_TEMP/intunja-desktop-${{ matrix.goos }}-${{ matrix.goarch }}" ./cmd/desktop
+
+  desktop-package:
+    name: desktop package linux/amd64
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Go (version from go.mod)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            core/go.sum
+      - name: Build native Linux package
+        run: go tool mygo build -platform linux/amd64 -o dist/desktop
+      - name: Upload installers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: intunja-desktop-linux-amd64
+          path: dist/desktop
+          retention-days: 14

@@ -2,8 +2,10 @@ package engine
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/url"
 	"os"
@@ -14,6 +16,8 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/mse"
+	"github.com/anacrolix/torrent/storage"
+	"golang.org/x/time/rate"
 )
 
 // Engine wraps an anacrolix/torrent client. mut guards client, config, ts
@@ -21,16 +25,22 @@ import (
 // themselves; helpers suffixed Locked require the caller to hold mut.
 // GetTorrents returns deep copies so callers can never race the stored state.
 type Engine struct {
-	mut       sync.Mutex
-	cacheDir  string
-	client    *torrent.Client
-	config    Config
-	ts        map[string]*Torrent
-	persister *Persister
+	mut          sync.Mutex
+	cacheDir     string
+	client       *torrent.Client
+	config       Config
+	ts           map[string]*Torrent
+	persister    *Persister
+	storages     map[string]io.Closer
+	desiredFiles map[string]map[string]bool
 }
 
 func New() *Engine {
-	return &Engine{ts: map[string]*Torrent{}}
+	return &Engine{
+		ts:           map[string]*Torrent{},
+		storages:     map[string]io.Closer{},
+		desiredFiles: map[string]map[string]bool{},
+	}
 }
 
 type persistOp struct {
@@ -40,6 +50,8 @@ type persistOp struct {
 	Magnet       string
 	TorrentPath  string
 	DesiredState string
+	Destination  string
+	FileStates   string
 }
 
 // AttachPersister attaches a Persister. Writes are synchronous (see persist),
@@ -70,10 +82,63 @@ func (e *Engine) persist(op persistOp) error {
 	}
 	switch op.Op {
 	case "upsert":
-		return p.UpsertTorrent(op.InfoHash, op.Name, op.Magnet, op.TorrentPath, op.DesiredState)
+		if err := p.UpsertTorrent(op.InfoHash, op.Name, op.Magnet, op.TorrentPath, op.DesiredState); err != nil {
+			return err
+		}
+		if op.Destination != "" {
+			if err := p.SetTorrentDestination(op.InfoHash, op.Destination); err != nil {
+				return err
+			}
+		}
+		if op.FileStates != "" {
+			if err := p.SetTorrentFileStates(op.InfoHash, op.FileStates); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "delete":
 		return p.DeleteTorrent(op.InfoHash)
 	}
+	return nil
+}
+
+// Close stops the torrent client and releases per-torrent storage.
+func (e *Engine) Close() {
+	e.mut.Lock()
+	client := e.client
+	e.client = nil
+	e.ts = map[string]*Torrent{}
+	storages := e.storages
+	e.storages = map[string]io.Closer{}
+	e.desiredFiles = map[string]map[string]bool{}
+	e.mut.Unlock()
+	if client != nil {
+		client.Close()
+	}
+	for _, c := range storages {
+		_ = c.Close()
+	}
+}
+
+// AddClientPeer connects another torrent client to a torrent already in the
+// engine. Desktop integration tests use it to pair a local seeder without
+// public trackers or DHT.
+func (e *Engine) AddClientPeer(infohash string, peer *torrent.Client) error {
+	ih, err := str2ih(infohash)
+	if err != nil {
+		return err
+	}
+	e.mut.Lock()
+	t, ok := e.ts[ih.HexString()]
+	var tt *torrent.Torrent
+	if ok {
+		tt = t.t
+	}
+	e.mut.Unlock()
+	if !ok || tt == nil {
+		return fmt.Errorf("missing torrent %x", ih)
+	}
+	tt.AddClientPeer(peer)
 	return nil
 }
 
@@ -96,51 +161,67 @@ func (e *Engine) RehydrateFromPersister() {
 		infohash := r["infohash"]
 		desired := r["desired_state"]
 		torrentPath := r["torrent_path"]
+		destination := r["destination"]
+		if fs := r["files_state"]; fs != "" {
+			var states map[string]bool
+			if err := json.Unmarshal([]byte(fs), &states); err == nil {
+				e.mut.Lock()
+				e.desiredFiles[infohash] = states
+				e.mut.Unlock()
+			}
+		}
+		var spec *torrent.TorrentSpec
 		if magnet != "" {
-			// sanitize and add
 			san, _, err := SanitizeMagnet(magnet)
 			if err != nil {
 				log.Printf("rehydrate: invalid magnet for %s: %v", infohash, err)
 				continue
 			}
-			// directly add magnet and control desired start
-			tt, err := client.AddMagnet(san)
+			spec, err = torrent.TorrentSpecFromMagnetUri(san)
 			if err != nil {
-				log.Printf("rehydrate: failed to add magnet %s: %v", infohash, err)
+				log.Printf("rehydrate: failed to parse magnet %s: %v", infohash, err)
 				continue
 			}
-			if err := e.newTorrent(tt, desired == "started"); err != nil {
-				log.Printf("rehydrate: failed to register magnet %s: %v", infohash, err)
-				continue
-			}
-			// proceed to next persisted row
-			continue
-		}
-		// attempt to restore from a stored .torrent file path
-		if torrentPath != "" {
+		} else if torrentPath != "" {
 			mi, err := metainfo.LoadFromFile(torrentPath)
 			if err != nil {
 				log.Printf("rehydrate: failed to load torrent file %s: %v", torrentPath, err)
 				continue
 			}
-			spec, err := torrent.TorrentSpecFromMetaInfoErr(mi)
+			spec, err = torrent.TorrentSpecFromMetaInfoErr(mi)
 			if err != nil {
 				log.Printf("rehydrate: failed to parse torrent file %s: %v", torrentPath, err)
 				continue
 			}
-			tt, _, err := client.AddTorrentSpec(spec)
-			if err != nil {
-				log.Printf("rehydrate: failed to add torrent file %s: %v", torrentPath, err)
-				continue
-			}
-			if err := e.newTorrent(tt, desired == "started"); err != nil {
-				log.Printf("rehydrate: failed to register torrent file %s: %v", torrentPath, err)
-				continue
-			}
+		} else {
 			continue
 		}
-		// TODO: support torrent_path restore
-		_ = infohash
+		closer, err := e.attachStorage(spec, destination)
+		if err != nil {
+			log.Printf("rehydrate: storage for %s: %v", infohash, err)
+			continue
+		}
+		tt, isNew, err := client.AddTorrentSpec(spec)
+		if err != nil {
+			if closer != nil {
+				_ = closer.Close()
+			}
+			log.Printf("rehydrate: failed to add torrent %s: %v", infohash, err)
+			continue
+		}
+		ih := tt.InfoHash().HexString()
+		if closer != nil {
+			if !isNew {
+				_ = closer.Close()
+			} else {
+				e.mut.Lock()
+				e.storages[ih] = closer
+				e.mut.Unlock()
+			}
+		}
+		if err := e.newTorrent(tt, desired == "started"); err != nil {
+			log.Printf("rehydrate: failed to register %s: %v", infohash, err)
+		}
 	}
 }
 
@@ -161,6 +242,19 @@ func clientConfigFor(c Config) *torrent.ClientConfig {
 	config.NoUpload = !c.EnableUpload
 	config.Seed = c.EnableSeeding
 	config.ListenPort = c.IncomingPort
+	config.NoDHT = c.DisableDHT
+	config.DisableTrackers = c.DisableTrackers
+	config.DisableUTP = c.DisableUTP
+	config.NoDefaultPortForwarding = c.NoDefaultPortForwarding
+	if c.LoopbackOnly {
+		config.ListenHost = torrent.LoopbackListenHost
+	}
+	if c.MaxDownloadRate > 0 {
+		config.DownloadRateLimiter = rate.NewLimiter(rate.Limit(c.MaxDownloadRate), int(max(c.MaxDownloadRate, 32768)))
+	}
+	if c.MaxUploadRate > 0 {
+		config.UploadRateLimiter = rate.NewLimiter(rate.Limit(c.MaxUploadRate), int(max(c.MaxUploadRate, 32768)))
+	}
 	if c.DisableEncryption {
 		config.CryptoProvides = mse.CryptoMethodPlaintext
 		config.CryptoSelector = func(provided mse.CryptoMethod) mse.CryptoMethod {
@@ -178,22 +272,44 @@ func (e *Engine) Configure(c Config) error {
 		return err
 	}
 
-	config := clientConfigFor(c)
-	// Build the client without holding mut: NewClient binds listeners and
-	// may block, and holding the lock across it would stall every call.
-	client, err := torrent.NewClient(config)
-	if err != nil {
-		return err
-	}
+	// Close the old client first: the new one usually listens on the same
+	// port, which cannot be bound twice. Changing settings therefore causes
+	// a short stop and rehydrate, not two clients at once.
 	e.mut.Lock()
 	old := e.client
-	e.client = client
+	oldStorages := e.storages
+	oldConfig := e.config
+	e.client = nil
 	e.config = c
 	e.ts = map[string]*Torrent{} // the new client has no torrents yet
+	e.storages = map[string]io.Closer{}
+	e.desiredFiles = map[string]map[string]bool{}
 	e.mut.Unlock()
 	if old != nil {
 		old.Close()
 	}
+	for _, sc := range oldStorages {
+		_ = sc.Close()
+	}
+
+	config := clientConfigFor(c)
+	client, err := torrent.NewClient(config)
+	if err != nil {
+		// Roll back to the previous configuration when it was working.
+		if old != nil {
+			if restore, rerr := torrent.NewClient(clientConfigFor(oldConfig)); rerr == nil {
+				e.mut.Lock()
+				e.client = restore
+				e.config = oldConfig
+				e.mut.Unlock()
+				e.RehydrateFromPersister()
+			}
+		}
+		return err
+	}
+	e.mut.Lock()
+	e.client = client
+	e.mut.Unlock()
 	return nil
 }
 
@@ -204,56 +320,45 @@ func desiredState(started bool) string {
 	return "stopped"
 }
 
-func (e *Engine) NewMagnet(magnetURI string) (err error) {
-	// defensive: validate magnet and sanitize trackers
+func (e *Engine) NewMagnet(magnetURI string) error {
+	return e.NewMagnetAt(magnetURI, "")
+}
+
+// NewMagnetAt adds a magnet link. A non-empty destination stores that
+// torrent's files under destination instead of the engine's default
+// DownloadDirectory.
+func (e *Engine) NewMagnetAt(magnetURI, destination string) (err error) {
 	safe, err := sanitizeMagnet(magnetURI)
 	if err != nil {
 		return err
 	}
-
-	// Recover panics from the client library into a real error. The
-	// deferred func must assign the named return: returning a value from
-	// it (as the old code did) silently discards the recovered failure.
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("panic in AddMagnet: %v", r)
 		}
 	}()
-
-	e.mut.Lock()
-	client := e.client
-	autoStart := e.config.AutoStart
-	e.mut.Unlock()
-	if client == nil {
-		return errors.New("engine not configured: call Configure first")
-	}
-
-	tt, err := client.AddMagnet(safe)
+	spec, err := torrent.TorrentSpecFromMagnetUri(safe)
 	if err != nil {
 		return err
 	}
-	if err := e.newTorrent(tt, autoStart); err != nil {
-		return err
-	}
-	// Persist the original magnet URI so no parameters are lost on restore.
-	return e.persist(persistOp{
-		Op:           "upsert",
-		InfoHash:     tt.InfoHash().HexString(),
-		Name:         tt.Name(),
-		Magnet:       magnetURI,
-		DesiredState: desiredState(autoStart),
-	})
+	return e.addTorrentSpec(spec, "", destination, magnetURI)
 }
 
 func (e *Engine) NewTorrent(spec *torrent.TorrentSpec) error {
-	return e.addTorrentSpec(spec, "")
+	return e.addTorrentSpec(spec, "", "", "")
 }
 
 // NewTorrentFile adds a .torrent file. The file is copied into the
 // configured torrent store (Config.TorrentStoreDirectory) and the stored
 // copy's path is persisted, so the torrent can be restored after restart
 // even if the original file is moved or deleted.
-func (e *Engine) NewTorrentFile(path string) (err error) {
+func (e *Engine) NewTorrentFile(path string) error {
+	return e.NewTorrentFileAt(path, "")
+}
+
+// NewTorrentFileAt adds a .torrent file and stores its data under the
+// given destination (or the engine default when empty).
+func (e *Engine) NewTorrentFileAt(path, destination string) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("panic in NewTorrentFile: %v", r)
@@ -283,7 +388,7 @@ func (e *Engine) NewTorrentFile(path string) (err error) {
 			return fmt.Errorf("store torrent file: %w", err)
 		}
 	}
-	return e.addTorrentSpec(spec, storedPath)
+	return e.addTorrentSpec(spec, storedPath, destination, "")
 }
 
 func copyFile(src, dst string) error {
@@ -312,8 +417,23 @@ func copyFile(src, dst string) error {
 	return os.Rename(tmp, dst)
 }
 
-func (e *Engine) addTorrentSpec(spec *torrent.TorrentSpec, torrentPath string) (err error) {
-	// Recover panics from the client library into a real error (see NewMagnet).
+// attachStorage opens a file storage for one torrent when destination is
+// set. Callers own the returned closer and close it when the torrent is
+// removed or when adding failed.
+func (e *Engine) attachStorage(spec *torrent.TorrentSpec, destination string) (io.Closer, error) {
+	if destination == "" {
+		return nil, nil
+	}
+	dir := filepath.Clean(destination)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("create download directory %s: %w", dir, err)
+	}
+	sc := storage.NewFile(dir)
+	spec.AddTorrentOpts.Storage = sc
+	return sc, nil
+}
+
+func (e *Engine) addTorrentSpec(spec *torrent.TorrentSpec, torrentPath, destination, magnetURI string) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("panic in AddTorrentSpec: %v", r)
@@ -328,19 +448,38 @@ func (e *Engine) addTorrentSpec(spec *torrent.TorrentSpec, torrentPath string) (
 		return errors.New("engine not configured: call Configure first")
 	}
 
-	tt, _, err := client.AddTorrentSpec(spec)
+	closer, err := e.attachStorage(spec, destination)
 	if err != nil {
 		return err
+	}
+	tt, isNew, err := client.AddTorrentSpec(spec)
+	if err != nil {
+		if closer != nil {
+			_ = closer.Close()
+		}
+		return err
+	}
+	ih := tt.InfoHash().HexString()
+	if closer != nil {
+		if !isNew {
+			_ = closer.Close()
+		} else {
+			e.mut.Lock()
+			e.storages[ih] = closer
+			e.mut.Unlock()
+		}
 	}
 	if err := e.newTorrent(tt, autoStart); err != nil {
 		return err
 	}
 	return e.persist(persistOp{
 		Op:           "upsert",
-		InfoHash:     tt.InfoHash().HexString(),
+		InfoHash:     ih,
 		Name:         tt.Name(),
+		Magnet:       magnetURI,
 		TorrentPath:  torrentPath,
 		DesiredState: desiredState(autoStart),
+		Destination:  destination,
 	})
 }
 
@@ -405,6 +544,12 @@ func SanitizeMagnet(m string) (string, []string, error) {
 func (e *Engine) newTorrent(tt *torrent.Torrent, desiredStart bool) error {
 	e.mut.Lock()
 	t, changed := e.upsertTorrentLocked(tt)
+	if desiredStart {
+		// Record the started state right away, including for magnets whose
+		// metadata has not arrived yet, so a restart keeps them started.
+		t.Started = true
+		changed = true
+	}
 	ih, name := t.InfoHash, t.Name
 	e.mut.Unlock()
 	if changed {
@@ -419,7 +564,22 @@ func (e *Engine) newTorrent(tt *torrent.Torrent, desiredStart bool) error {
 		// StartTorrent issued before metadata arrived sets Started, and
 		// must not be lost either.
 		e.mut.Lock()
+		// Keep the pre-metadata stored state unless a persisted file
+		// selection must be applied. Calling upsertTorrentLocked here for
+		// every torrent races GetTorrents before StartTorrent runs.
 		stored := e.ts[ih]
+		fm := e.desiredFiles[ih]
+		if fm != nil {
+			stored, _ = e.upsertTorrentLocked(tt)
+			for _, f := range stored.Files {
+				if f == nil {
+					continue
+				}
+				if wanted, ok := fm[f.Path]; ok {
+					f.Started = wanted
+				}
+			}
+		}
 		manuallyStarted := stored != nil && stored.Started
 		var states []fileState
 		if stored != nil {
@@ -453,10 +613,10 @@ func startUnderlying(tt *torrent.Torrent, states []fileState) {
 	if tt.Info() == nil {
 		return
 	}
-	if len(states) == 0 {
-		tt.DownloadAll()
-		return
-	}
+	// Raise every piece first, then re-impose per-file wanted flags below.
+	// File.Download alone does not reliably start all pieces before the
+	// torrent is otherwise active.
+	tt.DownloadAll()
 	for _, s := range states {
 		if s.uf == nil {
 			continue
@@ -649,8 +809,14 @@ func (e *Engine) DeleteTorrent(infohash string) error {
 		return err
 	}
 	delete(e.ts, t.InfoHash)
+	delete(e.desiredFiles, t.InfoHash)
+	closer := e.storages[t.InfoHash]
+	delete(e.storages, t.InfoHash)
 	client := e.client
 	e.mut.Unlock()
+	if closer != nil {
+		_ = closer.Close()
+	}
 
 	_ = os.Remove(filepath.Join(e.cacheDir, infohash+".torrent"))
 	if client != nil {
@@ -689,6 +855,8 @@ func (e *Engine) StartFile(infohash, filepath string) error {
 	t.Started = true
 	f.Started = true
 	uf, tt := f.f, t.t
+	statesJSON := e.encodeDesiredFileStatesLocked(t)
+	ih, name := t.InfoHash, t.Name
 	e.mut.Unlock()
 
 	// Actually schedule the file's pieces for download. Before metadata
@@ -701,7 +869,7 @@ func (e *Engine) StartFile(infohash, filepath string) error {
 		tt.AllowDataDownload()
 		tt.AllowDataUpload()
 	}
-	return nil
+	return e.persist(persistOp{Op: "upsert", InfoHash: ih, Name: name, DesiredState: "started", FileStates: statesJSON})
 }
 
 func (e *Engine) StopFile(infohash, filepath string) error {
@@ -724,6 +892,8 @@ func (e *Engine) StopFile(infohash, filepath string) error {
 	uf := f.f
 	tt := t.t
 	states := snapshotFileStates(t)
+	statesJSON := e.encodeDesiredFileStatesLocked(t)
+	ih, name, started := t.InfoHash, t.Name, t.Started
 	e.mut.Unlock()
 
 	// Drop this file's pieces to no priority; other files keep downloading.
@@ -733,7 +903,24 @@ func (e *Engine) StopFile(infohash, filepath string) error {
 		uf.SetPriority(torrent.PiecePriorityNone)
 	}
 	applyFileStates(tt, states)
-	return nil
+	return e.persist(persistOp{Op: "upsert", InfoHash: ih, Name: name, DesiredState: desiredState(started), FileStates: statesJSON})
+}
+
+// encodeDesiredFileStatesLocked saves the wanted flags of all files in a
+// deterministic JSON map (path -> wanted). Caller must hold mut.
+func (e *Engine) encodeDesiredFileStatesLocked(t *Torrent) string {
+	m := make(map[string]bool, len(t.Files))
+	for _, f := range t.Files {
+		if f != nil {
+			m[f.Path] = f.Started
+		}
+	}
+	e.desiredFiles[t.InfoHash] = m
+	b, err := json.Marshal(m)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 func str2ih(str string) (metainfo.Hash, error) {

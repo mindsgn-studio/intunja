@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+      - "desktop-v*"
 
 permissions:
   contents: read
@@ -36,7 +37,29 @@ jobs:
       - name: Build
         run: go build ./...
 
+  desktop-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Go (version from go.mod)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            core/go.sum
+      - name: Check formatting
+        run: test -z "$(gofmt -l cmd internal)"
+      - name: Go vet
+        run: go vet ./...
+      - name: MyGo native UI check
+        run: go tool mygo vet
+      - name: Test with race detector
+        run: go test -race ./...
+
   release:
+    if: startsWith(github.ref_name, 'v')
     needs: test
     runs-on: ubuntu-latest
     permissions:
@@ -121,3 +144,166 @@ jobs:
             git -C tap commit -m "Update intunja to ${TAG}"
             git -C tap push
           fi
+
+  desktop-prepare:
+    if: startsWith(github.ref_name, 'desktop-v')
+    needs: [test, desktop-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check tag matches mygo.json version
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')"
+          test "$GITHUB_REF_NAME" = "desktop-v${version}"
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#desktop-v}"
+          python3 - "$version" > release-notes.md <<'PY'
+          import re, sys
+          version = sys.argv[1]
+          text = open("CHANGELOG.md").read()
+          start = re.search(rf"^## \[?{re.escape(version)}\]?.*$", text, re.M)
+          if not start:
+              print(f"Intunja Desktop {version}")
+              sys.exit(0)
+          rest = text[start.end():]
+          nxt = re.search(r"^## ", rest, re.M)
+          print(text[start.start(): start.end() + (nxt.start() if nxt else len(rest))].strip())
+          PY
+          test -s release-notes.md
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+              --title "Intunja Desktop ${GITHUB_REF_NAME#desktop-v}" --notes-file release-notes.md
+          fi
+
+  desktop-build:
+    if: startsWith(github.ref_name, 'desktop-v')
+    needs: desktop-prepare
+    permissions:
+      contents: write
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, os: macos-latest, platform: "darwin/arm64,darwin/amd64" }
+          - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
+          - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Go (version from go.mod)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            core/go.sum
+      - name: Install NSIS and osslsigncode, for the Windows installers and signing
+        if: matrix.name == 'Windows' && runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y nsis osslsigncode
+      - name: Import the macOS certificate and notary credentials
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MACOS_CERTIFICATE" ]; then
+            echo "MACOS_CERTIFICATE is not set: building an unsigned macOS app."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -base64 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
+            xcrun notarytool store-credentials notary --keychain "$keychain" \
+              --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+            echo "NOTARY_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          fi
+      - name: Write the Windows certificate
+        if: matrix.name == 'Windows'
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WINDOWS_CERTIFICATE" ]; then
+            echo "WINDOWS_CERTIFICATE is not set: building unsigned Windows apps."
+            exit 0
+          fi
+          echo "$WINDOWS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/code-signing.pfx"
+          echo "WINDOWS_CERTIFICATE_FILE=$RUNNER_TEMP/code-signing.pfx" >> "$GITHUB_ENV"
+      - name: Configure signing from repository secrets
+        env:
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          p = "mygo.json"
+          c = json.load(open(p))
+          if os.environ.get("MACOS_SIGNING_IDENTITY"):
+              mac = c.setdefault("macos", {})
+              mac["signingIdentity"] = os.environ["MACOS_SIGNING_IDENTITY"]
+              if os.environ.get("NOTARY_KEYCHAIN"):
+                  mac["notarize"] = {"keychainProfile": "notary", "keychain": os.environ["NOTARY_KEYCHAIN"]}
+          if os.environ.get("WINDOWS_CERTIFICATE_FILE"):
+              c.setdefault("windows", {})["certificate"] = os.environ["WINDOWS_CERTIFICATE_FILE"]
+          json.dump(c, open(p, "w"), indent=2)
+          PY
+      - name: Build and upload to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          MYGO_WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MYGO_UPDATER_PRIVATE_KEY" ]; then
+            echo "::error::MYGO_UPDATER_PRIVATE_KEY secret is not set"
+            exit 1
+          fi
+          version="${GITHUB_REF_NAME#desktop-v}"
+          go tool mygo build -platform "${{ matrix.platform }}" -version "$version" -upload
+
+  desktop-publish:
+    if: startsWith(github.ref_name, 'desktop-v')
+    needs: desktop-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download draft release assets and write checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$GITHUB_REF_NAME" --dir dist --clobber
+          (cd dist && find . -maxdepth 1 -type f ! -name 'checksums.txt' -printf '%f\n' | sort | xargs sha256sum > checksums.txt)
+          gh release upload "$GITHUB_REF_NAME" dist/checksums.txt --clobber
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --title "Intunja Desktop ${GITHUB_REF_NAME#desktop-v}"

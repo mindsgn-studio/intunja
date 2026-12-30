@@ -17,8 +17,13 @@ type Torrent struct {
 	Dropped      bool
 	Percent      float32
 	DownloadRate float32
+	UploadRate   float32
+	Peers        int
+	Seeders      int
+	Destination  string
 	t            *torrent.Torrent
 	updatedAt    time.Time
+	lastUpload   int64
 }
 
 type File struct {
@@ -80,19 +85,31 @@ func (torrent *Torrent) updateLoaded(t *torrent.Torrent) {
 		totalCompleted += file.Completed
 	}
 
-	//cacluate rate
+	// Calculate rates and peer counts.
 	now := time.Now()
 	bytes := t.BytesCompleted()
 	torrent.Percent = percent(bytes, torrent.Size)
+	stats := t.Stats()
+	torrent.Peers = stats.ActivePeers + stats.HalfOpenPeers
+	torrent.Seeders = stats.ConnectedSeeders
+	uploaded := stats.BytesWrittenData.Int64()
 	if !torrent.updatedAt.IsZero() {
 		dt := float32(now.Sub(torrent.updatedAt))
-		db := float32(bytes - torrent.Downloaded)
-		rate := db * (float32(time.Second) / dt)
-		if rate >= 0 {
-			torrent.DownloadRate = rate
+		if dt > 0 {
+			db := float32(bytes - torrent.Downloaded)
+			rate := db * (float32(time.Second) / dt)
+			if rate >= 0 {
+				torrent.DownloadRate = rate
+			}
+			ub := float32(uploaded - torrent.lastUpload)
+			urate := ub * (float32(time.Second) / dt)
+			if urate >= 0 {
+				torrent.UploadRate = urate
+			}
 		}
 	}
 	torrent.Downloaded = bytes
+	torrent.lastUpload = uploaded
 	torrent.updatedAt = now
 }
 

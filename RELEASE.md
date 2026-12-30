@@ -1,0 +1,88 @@
+# Releasing
+
+There are two release lines on the same repository:
+
+| Tag | Workflow path | Assets |
+|---|---|---|
+| `vX.Y.Z` | `release` job | CLI tar.gz archives, `checksums.txt`, Homebrew tap formula update |
+| `desktop-vX.Y.Z` | `desktop-*` jobs | macOS `.app`/`.dmg`, Windows setup `.exe`s, Linux `.deb`/`.rpm`/tar.gz/PKGBUILD, signed update archives/manifests, checksums |
+
+`mygo.json` `version` must be bumped and match the tag. The workflow's
+prepare job fails if `desktop-vX.Y.Z` does not match `mygo.json`.
+
+## Desktop release flow
+
+1. Update `version` in `mygo.json` and add the version's section to
+   `CHANGELOG.md`. The release notes are extracted from that section.
+2. Push a tag `desktop-vX.Y.Z`.
+3. `test` and `desktop-test` run formatting, vet, `mygo vet`, and race
+   tests.
+4. `desktop-prepare` checks the version, extracts notes and creates the
+   draft GitHub release `desktop-vX.Y.Z`.
+5. `desktop-build` runs three matrix jobs:
+   - macOS runner: `darwin/arm64,darwin/amd64`, imports any signing
+     certificate/notary credentials, builds `.app`/`.dmg`.
+   - Ubuntu runner: `windows/amd64,windows/arm64`, installs NSIS and
+     `osslsigncode`, builds signed (when configured) installers.
+   - Ubuntu runner: `linux/amd64,linux/arm64`, builds archives and
+     distro packages.
+   Each job runs `go tool mygo build ... -upload`, which uploads assets
+   and signed update files (`update-<platform>.json`, archives, deltas)
+   to the draft release.
+6. `desktop-publish` downloads all draft assets, writes and uploads
+   `checksums.txt`, and publishes the draft.
+
+## Required repository secrets
+
+Update signing (required for desktop release; fail-fast if missing):
+
+- `MYGO_UPDATER_PRIVATE_KEY` — contents of `mygo-update.key` from
+  `go tool mygo keygen` (a local copy is in `.mygo-keys/`; move it to a
+  secret manager and delete the local copy after adding the secret).
+
+macOS signing/notarization (optional; if absent the macOS build is
+unsigned/ad-hoc):
+
+- `MACOS_CERTIFICATE` — base64 of the Developer ID Application `.p12`
+- `MACOS_CERTIFICATE_PASSWORD`
+- `MACOS_SIGNING_IDENTITY` — e.g. `Developer ID Application: Name (TEAMID)`
+- `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` — notary credentials;
+  all three enable notarization when the certificate is imported.
+
+Windows signing (optional; if absent the Windows build is unsigned):
+
+- `WINDOWS_CERTIFICATE` — base64 of the `.pfx`
+- `WINDOWS_CERTIFICATE_PASSWORD`
+
+CLI release only:
+
+- `HOMEBREW_TAP_TOKEN` — token allowed to push the tap repository.
+
+No secret values belong in the repository, `mygo.json` or workflow
+files. CI writes certificates only to `$RUNNER_TEMP` and patches the
+runner's checkout of `mygo.json` from environment variables.
+
+## Before the first release
+
+- Confirm the repository owner. Existing workflows, `mygo.json`
+  `updates.github` and the Homebrew formula use
+  `mindsgn-studio/intunja`, while the local `origin` remote is
+  `git@github.com:mindsgn/intunja.git`. They must match the repository
+  where releases are actually published and where update manifests are
+  fetched from.
+- Set `MYGO_UPDATER_PRIVATE_KEY`. The committed public key in
+  `mygo.json` corresponds to the local `.mygo-keys/mygo-update.key`.
+- Add signing secrets above for trusted macOS/Windows installs.
+- Get a signed, notarized macOS build and a signed Windows build checked
+  on real machines. These have not been run in this workspace.
+
+## Local release dry run
+
+```bash
+./scripts/release.sh desktop-v1.0.0 -platform linux/amd64 -o /tmp/intunja-release
+```
+
+The script checks the tag against `mygo.json`, runs `scripts/test.sh`,
+and invokes `mygo build` with the version. Add `-upload` with `GH_TOKEN`
+and `MYGO_UPDATER_PRIVATE_KEY` set to upload to a draft release, or let
+CI do it.
