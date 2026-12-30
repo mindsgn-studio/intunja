@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Build the native desktop app. Extra flags go to `mygo build`.
+#   ./scripts/build.sh                         # all release targets
+#   ./scripts/build.sh -platform linux/amd64   # one target
+#   ./scripts/build.sh -skip-dmg               # local build without a DMG
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PLATFORMS="darwin/universal,windows/amd64,windows/arm64,linux/amd64,linux/arm64"
+if [[ "${1:-}" == "-platform" ]]; then
+  PLATFORMS="$2"
+  shift 2
+fi
+if [[ "${1:-}" == "-platform="* ]]; then
+  PLATFORMS="${1#-platform=}"
+  shift
+fi
+
+if [[ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" && -f .mygo-keys/mygo-update.key ]]; then
+  export MYGO_UPDATER_PRIVATE_KEY="$(cat .mygo-keys/mygo-update.key)"
+  echo "note: using local update key from .mygo-keys/mygo-update.key (never commit it)." >&2
+elif [[ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]]; then
+  echo "note: MYGO_UPDATER_PRIVATE_KEY is not set; apps build, update files are not signed." >&2
+fi
+
+exec go tool mygo build -platform "${PLATFORMS}" "$@"

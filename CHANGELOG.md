@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to Intunja are documented here.
+
+## [1.0.0] - 2026-12-30
+
+### Added — native desktop app
+
+- Native desktop client built with MyGo (`v1.0.0-beta.19`), using Go and
+  MyGo native UI only (no Electron, WebView or JavaScript frontend).
+- Add torrents by magnet link, `.torrent` file, drag and drop, `magnet:`
+  URL, file association and second-instance launch; single-instance lock.
+- Download list with search, status filters, live progress, rates, peers
+  and sizes; detail panel with files, per-file start/stop and actions
+  (copy magnet/info hash, open destination, reveal, remove with optional
+  file deletion).
+- Persistent queue with configurable concurrent downloads, per-torrent
+  destination at add time, and settings persistence with corrupt-file
+  recovery.
+- Download/upload rate limits, incoming port, seeding toggle, theme
+  selection, start at login, start minimized, close-to-tray and
+  completion notifications.
+- System tray with show, add, settings and quit; closing the window hides
+  to tray by default while downloads continue; explicit Quit shuts the
+  engine down gracefully.
+- Signed auto-updates through MyGo's updater interface with release
+  notes, install progress and relaunch; update public key configured in
+  `mygo.json`.
+- Native packaging for macOS (arm64/amd64), Windows (amd64/arm64) and
+  Linux (amd64/arm64 with deb, rpm, PKGBUILD and tar.gz install script).
+
+### Added — engine and CLI improvements
+
+- Per-torrent download destinations with persisted destination and
+  per-file selection state; new columns are migrated automatically.
+- Rate limit configuration and validation.
+- Graceful `Engine.Close()`, safer `Configure` with rollback, and
+  loopback/network isolation switches for hermetic tests.
+- Rehydration of destinations and selected files on restart.
+
+### Added — tooling and documentation
+
+- `scripts/test.sh`, `scripts/build.sh`, `scripts/release.sh`.
+- CI for core, desktop tests with race detector, cross-compile checks for
+  all desktop targets and a Linux desktop package artifact.
+- Release workflow for `v*` (CLI) and `desktop-v*` (desktop packages,
+  update manifests, checksums, optional macOS notarization and Windows
+  signing).
+- Architecture, development, build, testing, release and contributing
+  documentation.
+
+## [0.1.0]
+
+- Initial terminal BitTorrent client (Bubble Tea + anacrolix/torrent),
+  magnet and `.torrent` support, start/pause/delete, persistence.

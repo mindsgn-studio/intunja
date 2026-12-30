@@ -28,10 +28,16 @@ const (
 	viewAddTorrent
 )
 
+// defaultVersion is shown when the binary was built without -ldflags.
+const defaultVersion = "v0.0.0-dev"
+
 // Model represents the CLI application state
 type Model struct {
 	// Engine
 	engine engine.EngineInterface
+
+	// version is injected at build time and shown in the title.
+	version string
 
 	// UI State
 	currentView viewType
@@ -101,8 +107,15 @@ func defaultStyles() Styles {
 	}
 }
 
-// NewModel creates a new CLI model
+// NewModel creates a new CLI model using the development version.
 func NewModel(e engine.EngineInterface) Model {
+	return newModel(e, defaultVersion)
+}
+
+func newModel(e engine.EngineInterface, version string) Model {
+	if version == "" {
+		version = defaultVersion
+	}
 	// Create table
 	columns := []table.Column{
 		{Title: "Name", Width: 40},
@@ -145,6 +158,7 @@ func NewModel(e engine.EngineInterface) Model {
 
 	return Model{
 		engine:      e,
+		version:     version,
 		currentView: viewMain,
 		torrents:    make(map[string]*engine.Torrent),
 		mainTable:   t,
@@ -231,7 +245,7 @@ func (m Model) View() string {
 }
 
 func (m Model) renderMainView() string {
-	title := m.styles.Title.Render("🌊 Intunja: V0.0.1")
+	title := m.styles.Title.Render("🌊 Intunja: " + m.version)
 
 	config := m.engine.Config()
 	subtitle := m.styles.Subtitle.Render(fmt.Sprintf(
@@ -746,7 +760,7 @@ func Run(configPath string, version string) error {
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	defer persister.Close()
+	defer func() { _ = persister.Close() }()
 	e.AttachPersister(persister)
 	defer e.DetachPersister()
 
@@ -755,7 +769,7 @@ func Run(configPath string, version string) error {
 	}
 	e.RehydrateFromPersister()
 
-	model := NewModel(e)
+	model := newModel(e, version)
 	program := tea.NewProgram(model, tea.WithAltScreen())
 	if _, err := program.Run(); err != nil {
 		return fmt.Errorf("error running TUI: %w", err)

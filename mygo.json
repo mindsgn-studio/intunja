@@ -1,0 +1,36 @@
+{
+  "name": "Intunja",
+  "slug": "intunja",
+  "identifier": "com.mindsgn.intunja",
+  "version": "1.0.0",
+  "copyright": "© 2026 Mindsgn Studio",
+  "publisher": "Mindsgn Studio",
+  "license": "AGPL-3.0-or-later",
+  "main": "./cmd/desktop",
+  "out": "build",
+  "icon": "resources/icon.png",
+  "urlSchemes": [
+    "magnet"
+  ],
+  "fileAssociations": [
+    {
+      "ext": [
+        "torrent"
+      ],
+      "name": "BitTorrent File",
+      "mimeType": "application/x-bittorrent"
+    }
+  ],
+  "linux": {
+    "maintainer": "Mindsgn Studio",
+    "categories": [
+      "Network",
+      "FileTransfer"
+    ]
+  },
+  "updates": {
+    "publicKey": "bqIDL1b7QIwfwWwiO/nvGtAOH7KBrwbW6iOnnMtVpMQ=",
+    "github": "mindsgn-studio/intunja",
+    "tagPrefix": "desktop-v"
+  }
+}

@@ -8,7 +8,8 @@ import (
 	"github.com/mindsgn-studio/intunja/core/cmd"
 )
 
-const version = "0.0.1"
+// version is set at build time with: -ldflags "-X main.version=v1.2.3".
+var version = "v0.0.0-dev"
 
 func main() {
 	configPath := flag.String("config", "", "Path to configuration file (default: per-user config directory)")
@@ -17,7 +18,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("Intunja v%s\n", version)
+		fmt.Printf("Intunja %s\n", version)
 		os.Exit(0)
 	}
 

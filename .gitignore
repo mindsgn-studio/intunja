@@ -1,6 +1,7 @@
 next.md
-downloads
-config.json
-intunja
-tui/node_modules
-tui/dist
+.DS_Store
+/core/intunja
+
+/.mygo-keys/
+/build/
+/dist/
