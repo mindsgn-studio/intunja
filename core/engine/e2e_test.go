@@ -40,7 +40,7 @@ func TestE2ELocalhostTransferAndRestart(t *testing.T) {
 		t.Fatalf("downloaded content mismatch: got %d bytes, want %d", len(got), len(want))
 	}
 	e.DetachPersister()
-	p.Close()
+	_ = p.Close()
 
 	// Restart: fresh engine, same DB and download dir; torrent restores
 	// and the on-disk data verifies complete without re-downloading.
@@ -48,7 +48,7 @@ func TestE2ELocalhostTransferAndRestart(t *testing.T) {
 	cfg2.DownloadDirectory = downloadDir
 	e2, p2 := newTestEngine(t, cfg2, dbPath)
 	defer e2.DetachPersister()
-	defer p2.Close()
+	defer func() { _ = p2.Close() }()
 	e2.RehydrateFromPersister()
 	engineTorrent(t, e2, ih).AddClientPeer(seeder)
 	waitFor(t, "restored torrent complete", func() bool {

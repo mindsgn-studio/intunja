@@ -25,7 +25,7 @@ func NewPersister(dsn string) (*Persister, error) {
 	db.SetMaxOpenConns(1)
 	p := &Persister{db: db}
 	if err := p.initSchema(); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	return p, nil
@@ -81,7 +81,7 @@ func (p *Persister) GetAllTorrents() ([]map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []map[string]string
 	for rows.Next() {
 		var infohash, name, magnet, torrentPath, desiredState sql.NullString

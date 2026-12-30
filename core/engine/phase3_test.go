@@ -31,10 +31,12 @@ func TestMagnetParsingTable(t *testing.T) {
 				t.Fatalf("SanitizeMagnet(%q) error: %v", tc.in, err)
 			}
 			e, _ := newTestEngine(t, testConfig(t, false), "")
-			defer e.DetachPersister()
 			err = e.NewMagnet(tc.in)
 			if tc.wantErr && err == nil {
 				t.Fatalf("NewMagnet(%q) = nil error, want error", tc.in)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("NewMagnet(%q) error: %v", tc.in, err)
 			}
 		})
 	}
@@ -123,13 +125,13 @@ func TestEngineErrorPaths(t *testing.T) {
 
 func TestPersisterBasics(t *testing.T) {
 	// Zero-value persister Close is a no-op.
-	(&Persister{}).Close()
+	_ = (&Persister{}).Close()
 
 	p, err := NewPersister(":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer p.Close()
+	defer func() { _ = p.Close() }()
 
 	// Deleting a nonexistent torrent is not an error.
 	if err := p.DeleteTorrent("nope"); err != nil {
@@ -167,12 +169,12 @@ func TestPersisterBasics(t *testing.T) {
 	if err := p2.UpsertTorrent("ih2", "n2", "m2", "", "started"); err != nil {
 		t.Fatal(err)
 	}
-	p2.Close()
+	_ = p2.Close()
 	p3, err := NewPersister(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer p3.Close()
+	defer func() { _ = p3.Close() }()
 	rows, err = p3.GetAllTorrents()
 	if err != nil || len(rows) != 1 || rows[0]["infohash"] != "ih2" {
 		t.Fatalf("reopened rows = %v err=%v", rows, err)
@@ -195,11 +197,11 @@ func TestRehydrateSkipsBadRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p.Close()
+	_ = p.Close()
 
 	e, p2 := newTestEngine(t, testConfig(t, false), dbPath)
 	defer e.DetachPersister()
-	defer p2.Close()
+	defer func() { _ = p2.Close() }()
 	e.RehydrateFromPersister() // must not panic; bad rows are skipped
 	if got := len(e.GetTorrents()); got != 0 {
 		t.Fatalf("bad rows rehydrated: %d torrents", got)

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -67,7 +68,7 @@ func TestStartAndStopFileChangeWhatDownloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.VerifyData()
+	_ = st.VerifyDataContext(context.Background())
 
 	e, _ := newTestEngine(t, testConfig(t, false), "")
 	defer e.DetachPersister()
