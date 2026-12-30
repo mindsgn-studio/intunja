@@ -38,10 +38,10 @@ type Model struct {
 	height      int
 
 	// Torrent list
-	torrents      map[string]*engine.Torrent
-	selectedIdx   int
-	selectedInfo  string // Track selected torrent by info hash
-	torrentKeys   []string // Ordered list of info hashes
+	torrents     map[string]*engine.Torrent
+	selectedIdx  int
+	selectedInfo string   // Track selected torrent by info hash
+	torrentKeys  []string // Ordered list of info hashes
 
 	// Components
 	mainTable   table.Model
