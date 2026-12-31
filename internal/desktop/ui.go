@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/mindsgn-studio/intunja/internal/downloads"
 	"github.com/mindsgn-studio/intunja/internal/settings"
+	"github.com/mindsgn-studio/intunja/resources"
 )
 
 // Desktop is the native UI model and controller. It has no dependency on a
@@ -25,17 +26,16 @@ type Desktop struct {
 	platform Platform
 	updates  UpdateService
 	post     func(func())
+	ctx      *ui.Context
 
 	rows     *ui.Signal[[]downloads.Row]
 	selected *ui.Signal[string]
 	filter   *ui.Signal[string]
 	search   *ui.Signal[string]
-	notice   *ui.Signal[string]
 
 	addOpen     *ui.Signal[bool]
 	magnetInput *ui.Signal[string]
 	addDest     *ui.Signal[string]
-	addError    *ui.Signal[string]
 
 	settingsOpen  *ui.Signal[bool]
 	setDir        *ui.Signal[string]
@@ -49,9 +49,7 @@ type Desktop struct {
 	setCloseTray  *ui.Signal[bool]
 	setNotify     *ui.Signal[bool]
 	setTheme      *ui.Signal[string]
-	setError      *ui.Signal[string]
 
-	updateStatus     *ui.Signal[string]
 	updateVersion    *ui.Signal[string]
 	updateNotes      *ui.Signal[string]
 	updateProgress   *ui.Signal[float64]
@@ -78,12 +76,10 @@ func NewDesktop(mgr *downloads.Manager, version string, platform Platform, updat
 	a.selected = ui.NewSignal("")
 	a.filter = ui.NewSignal("all")
 	a.search = ui.NewSignal("")
-	a.notice = ui.NewSignal("")
 
 	a.addOpen = ui.NewSignal(false)
 	a.magnetInput = ui.NewSignal("")
 	a.addDest = ui.NewSignal("")
-	a.addError = ui.NewSignal("")
 
 	a.settingsOpen = ui.NewSignal(false)
 	a.setDir = ui.NewSignal("")
@@ -97,9 +93,7 @@ func NewDesktop(mgr *downloads.Manager, version string, platform Platform, updat
 	a.setCloseTray = ui.NewSignal(true)
 	a.setNotify = ui.NewSignal(true)
 	a.setTheme = ui.NewSignal("System")
-	a.setError = ui.NewSignal("")
 
-	a.updateStatus = ui.NewSignal("")
 	a.updateVersion = ui.NewSignal("")
 	a.updateNotes = ui.NewSignal("")
 	a.updateProgress = ui.NewSignal(float64(0))
@@ -148,6 +142,7 @@ func (a *Desktop) handleEvents(events []downloads.Event) {
 		title := "Download complete"
 		body := ev.Name
 		id := "done/" + ev.InfoHash
+		a.toastDesc(toastSuccess, title, body)
 		go func() {
 			if err := a.platform.Notify(id, title, body); err != nil {
 				log.Printf("notification failed: %v", err)
@@ -163,15 +158,15 @@ func (a *Desktop) HandleOpenURL(raw string) {
 		return
 	}
 	if !strings.HasPrefix(strings.ToLower(raw), "magnet:") {
-		a.setNotice("Unsupported link. Use a magnet link.")
+		a.toast(toastWarning, "Unsupported link. Use a magnet link.")
 		return
 	}
 	if _, err := a.mgr.AddMagnet(raw, ""); err != nil {
-		a.setNotice(err.Error())
+		a.toast(toastError, err.Error())
 		return
 	}
 	a.afterChange()
-	a.setNotice("Torrent added")
+	a.toast(toastSuccess, "Torrent added")
 }
 
 // HandlePaths adds .torrent files dropped on the window or passed on the
@@ -187,19 +182,17 @@ func (a *Desktop) HandlePaths(paths []string) {
 			continue
 		}
 		if !strings.EqualFold(filepath.Ext(path), ".torrent") {
-			a.setNotice("Unsupported file: " + filepath.Base(path))
+			a.toast(toastWarning, "Unsupported file: "+filepath.Base(path))
 			continue
 		}
 		if _, err := a.mgr.AddTorrentFile(path, ""); err != nil {
-			a.setNotice(err.Error())
+			a.toast(toastError, err.Error())
 			continue
 		}
 		a.afterChange()
-		a.setNotice("Torrent added")
+		a.toast(toastSuccess, "Torrent added")
 	}
 }
-
-func (a *Desktop) setNotice(msg string) { a.notice.Set(msg) }
 
 func (a *Desktop) afterChange() {
 	if a.mgr.IsClosed() {
@@ -211,49 +204,58 @@ func (a *Desktop) afterChange() {
 func (a *Desktop) openAddDialog() {
 	a.magnetInput.Set("")
 	a.addDest.Set("")
-	a.addError.Set("")
 	a.addOpen.Set(true)
 }
 
 func (a *Desktop) submitAdd() {
 	raw := strings.TrimSpace(a.magnetInput.Get())
 	if raw == "" {
-		a.addError.Set("Paste a magnet link first.")
+		a.toast(toastError, "Paste a magnet link first.")
 		return
 	}
 	if _, err := a.mgr.AddMagnet(raw, strings.TrimSpace(a.addDest.Get())); err != nil {
-		a.addError.Set(err.Error())
+		a.toast(toastError, err.Error())
 		return
 	}
 	a.addOpen.Set(false)
 	a.afterChange()
-	a.setNotice("Torrent added")
-	ui.Current().Toast("Torrent added")
+	a.toast(toastSuccess, "Torrent added")
+}
+
+func (a *Desktop) pickAddDestination() {
+	dir, err := a.platform.PickDirectory()
+	if err != nil {
+		a.toast(toastError, "Could not open folder picker: "+err.Error())
+		return
+	}
+	if dir != "" {
+		a.addDest.Set(dir)
+	}
 }
 
 func (a *Desktop) addTorrentFile() {
 	path, err := a.platform.PickTorrentFile()
 	if err != nil {
-		a.setNotice("Could not open file picker: " + err.Error())
+		a.toast(toastError, "Could not open file picker: "+err.Error())
 		return
 	}
 	if path == "" {
 		return
 	}
 	if _, err := a.mgr.AddTorrentFile(path, ""); err != nil {
-		a.setNotice(err.Error())
+		a.toast(toastError, err.Error())
 		return
 	}
 	a.afterChange()
-	a.setNotice("Torrent added")
+	a.toast(toastSuccess, "Torrent added")
 }
 
 func (a *Desktop) startTorrent(ih string) {
 	if err := a.mgr.Start(ih); err != nil {
 		if errors.Is(err, downloads.ErrQueueFull) {
-			a.setNotice(err.Error())
+			a.toast(toastWarning, err.Error())
 		} else {
-			a.setNotice("Could not start torrent: " + err.Error())
+			a.toast(toastError, "Could not start torrent: "+err.Error())
 		}
 		return
 	}
@@ -262,7 +264,7 @@ func (a *Desktop) startTorrent(ih string) {
 
 func (a *Desktop) stopTorrent(ih string) {
 	if err := a.mgr.Stop(ih); err != nil {
-		a.setNotice("Could not pause torrent: " + err.Error())
+		a.toast(toastError, "Could not pause torrent: "+err.Error())
 		return
 	}
 	a.afterChange()
@@ -271,43 +273,43 @@ func (a *Desktop) stopTorrent(ih string) {
 func (a *Desktop) removeTorrent(row downloads.Row) {
 	ok, deleteFiles, err := a.platform.ConfirmRemove(row.Name)
 	if err != nil {
-		a.setNotice("Could not open confirmation: " + err.Error())
+		a.toast(toastError, "Could not open confirmation: "+err.Error())
 		return
 	}
 	if !ok {
 		return
 	}
 	if err := a.mgr.Delete(row.InfoHash, deleteFiles); err != nil {
-		a.setNotice("Could not remove torrent: " + err.Error())
+		a.toast(toastError, "Could not remove torrent: "+err.Error())
 		return
 	}
 	if a.selected.Get() == row.InfoHash {
 		a.selected.Set("")
 	}
 	a.afterChange()
-	a.setNotice("Torrent removed")
+	a.toast(toastSuccess, "Torrent removed")
 }
 
 func (a *Desktop) copyMagnet(row downloads.Row) {
 	if row.Magnet == "" {
-		a.setNotice("No magnet link is stored for this torrent.")
+		a.toast(toastWarning, "No magnet link is stored for this torrent.")
 		return
 	}
 	a.platform.CopyText(row.Magnet)
-	a.setNotice("Magnet link copied")
+	a.toast(toastSuccess, "Magnet link copied")
 }
 
 func (a *Desktop) revealTorrent(ih string) {
 	path := a.mgr.RevealTarget(ih)
 	if err := a.platform.Reveal(path); err != nil {
-		a.setNotice("Could not show in file manager: " + err.Error())
+		a.toast(toastError, "Could not show in file manager: "+err.Error())
 	}
 }
 
 func (a *Desktop) openFolder(ih string) {
 	path := a.mgr.Destination(ih)
 	if err := a.platform.OpenPath(path); err != nil {
-		a.setNotice("Could not open folder: " + err.Error())
+		a.toast(toastError, "Could not open folder: "+err.Error())
 	}
 }
 
@@ -331,9 +333,7 @@ func (a *Desktop) openSettings() {
 	default:
 		a.setTheme.Set("System")
 	}
-	a.setError.Set("")
-	// Reset update status when the dialog opens.
-	a.updateStatus.Set("")
+	// Reset update state when the dialog opens.
 	a.updateVersion.Set("")
 	a.updateNotes.Set("")
 	a.updateProgress.Set(0)
@@ -343,7 +343,7 @@ func (a *Desktop) openSettings() {
 func (a *Desktop) pickDownloadDir() {
 	dir, err := a.platform.PickDirectory()
 	if err != nil {
-		a.setError.Set("Could not open folder picker: " + err.Error())
+		a.toast(toastError, "Could not open folder picker: "+err.Error())
 		return
 	}
 	if dir != "" {
@@ -361,27 +361,27 @@ func (a *Desktop) saveSettings() {
 	}
 	maxC, err := strconv.Atoi(strings.TrimSpace(a.setConcurrent.Get()))
 	if err != nil {
-		a.setError.Set("Maximum concurrent downloads must be a whole number.")
+		a.toast(toastError, "Maximum concurrent downloads must be a whole number.")
 		return
 	}
 	down, err := parseNonNeg("Download limit", a.setDownRate.Get())
 	if err != nil {
-		a.setError.Set(err.Error())
+		a.toast(toastError, err.Error())
 		return
 	}
 	up, err := parseNonNeg("Upload limit", a.setUpRate.Get())
 	if err != nil {
-		a.setError.Set(err.Error())
+		a.toast(toastError, err.Error())
 		return
 	}
 	port, err := strconv.Atoi(strings.TrimSpace(a.setPort.Get()))
 	if err != nil {
-		a.setError.Set("Incoming port must be a whole number.")
+		a.toast(toastError, "Incoming port must be a whole number.")
 		return
 	}
 	dir := strings.TrimSpace(a.setDir.Get())
 	if dir == "" {
-		a.setError.Set("Download folder must not be empty.")
+		a.toast(toastError, "Download folder must not be empty.")
 		return
 	}
 	next := a.mgr.Settings()
@@ -397,11 +397,11 @@ func (a *Desktop) saveSettings() {
 	next.Notifications = a.setNotify.Get()
 	next.Theme = strings.ToLower(a.setTheme.Get())
 	if err := next.Validate(); err != nil {
-		a.setError.Set(err.Error())
+		a.toast(toastError, err.Error())
 		return
 	}
 	if err := a.mgr.ApplySettings(next); err != nil {
-		a.setError.Set(err.Error())
+		a.toast(toastError, err.Error())
 		return
 	}
 	if err := a.platform.SetStartAtLogin(next.StartAtLogin); err != nil {
@@ -410,33 +410,34 @@ func (a *Desktop) saveSettings() {
 	a.applyTheme(ui.Current(), next.Theme)
 	a.settingsOpen.Set(false)
 	a.afterChange()
-	a.setNotice("Settings saved")
-	ui.Current().Toast("Settings saved")
+	a.toast(toastSuccess, "Settings saved")
 }
 
 func (a *Desktop) applyTheme(c *ui.Context, theme string) {
 	switch theme {
 	case settings.ThemeDark:
-		c.SetTheme(ui.DarkTheme())
+		c.SetTheme(appDarkTheme)
 	case settings.ThemeLight:
-		c.SetTheme(ui.LightTheme())
+		c.SetTheme(appLightTheme)
 	default:
-		c.SetTheme(nil)
+		c.SetThemes(appLightTheme, appDarkTheme)
 	}
 }
 
+const updateToastID = "update"
+
 func (a *Desktop) checkForUpdates() {
 	if a.updates == nil || !a.updates.Enabled() {
-		a.updateStatus.Set("Updates are not available in this build.")
+		a.toast(toastWarning, "Updates are not available in this build.")
 		return
 	}
 	if a.updateChecking.Get() || a.updateInstalling.Get() {
 		return
 	}
 	a.updateChecking.Set(true)
-	a.updateStatus.Set("Checking for updates…")
 	a.updateVersion.Set("")
 	a.updateNotes.Set("")
+	a.addToast(ui.Toast{ID: updateToastID, Type: toastLoading, Title: "Checking for updates…", Timeout: -1})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -444,16 +445,16 @@ func (a *Desktop) checkForUpdates() {
 		a.post(func() {
 			a.updateChecking.Set(false)
 			if err != nil {
-				a.updateStatus.Set("Update check failed: " + err.Error())
+				a.addToast(ui.Toast{ID: updateToastID, Type: toastError, Title: "Update check failed", Description: err.Error(), Timeout: toastLifetime})
 				return
 			}
 			if info == nil {
-				a.updateStatus.Set("You are up to date.")
+				a.addToast(ui.Toast{ID: updateToastID, Type: toastSuccess, Title: "You are up to date.", Timeout: toastLifetime})
 				return
 			}
-			a.updateStatus.Set("Version " + info.Version + " is available.")
 			a.updateVersion.Set(info.Version)
 			a.updateNotes.Set(info.Notes)
+			a.addToast(ui.Toast{ID: updateToastID, Type: toastInfo, Title: "Version " + info.Version + " is available.", Description: "Open Settings to install it.", Timeout: toastLifetime})
 		})
 	}()
 }
@@ -463,8 +464,8 @@ func (a *Desktop) installUpdate() {
 		return
 	}
 	a.updateInstalling.Set(true)
-	a.updateStatus.Set("Downloading update…")
 	a.updateProgress.Set(0)
+	a.addToast(ui.Toast{ID: updateToastID, Type: toastLoading, Title: "Downloading update…", Timeout: -1})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
@@ -480,11 +481,11 @@ func (a *Desktop) installUpdate() {
 		a.post(func() {
 			a.updateInstalling.Set(false)
 			if err != nil {
-				a.updateStatus.Set("Update failed: " + err.Error())
+				a.addToast(ui.Toast{ID: updateToastID, Type: toastError, Title: "Update failed", Description: err.Error(), Timeout: toastLifetime})
 				return
 			}
 			a.updateProgress.Set(1)
-			a.updateStatus.Set("Update installed. Restarting…")
+			a.addToast(ui.Toast{ID: updateToastID, Type: toastSuccess, Title: "Update installed. Restarting…", Timeout: toastLifetime})
 			a.updates.Relaunch()
 		})
 	}()
@@ -492,14 +493,14 @@ func (a *Desktop) installUpdate() {
 
 func (a *Desktop) openReleases() {
 	if err := a.platform.OpenURL("https://github.com/mindsgn-studio/intunja/releases"); err != nil {
-		a.setNotice("Could not open releases page: " + err.Error())
+		a.toast(toastError, "Could not open releases page: "+err.Error())
 	}
 }
 
 func (a *Desktop) openDataFolder() {
 	dir := filepath.Dir(a.mgr.SettingsPath())
 	if err := a.platform.OpenPath(dir); err != nil {
-		a.setNotice("Could not open data folder: " + err.Error())
+		a.toast(toastError, "Could not open data folder: "+err.Error())
 	}
 }
 
@@ -582,6 +583,9 @@ func (a *Desktop) selectedRow() (downloads.Row, bool) {
 }
 
 var (
+	logoSVG      = ui.MustParseSVG(resources.Logo)
+	brandStyle   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10))
+	logoTile     = s.Of(s.Width(36), s.Height(36), s.Padding(5), s.Radius(8), s.Background(s.Hex("#091540")), s.Align(s.Center), s.Justify(s.Center))
 	pageStyle    = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(s.Palette.Background))
 	sideStyle    = s.Of(s.Width(210), s.NoShrink(true), s.Padding(14), s.Gap(4), s.Background(s.Palette.Surface), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
 	mainStyle    = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(12), s.Padding(18))
@@ -590,8 +594,6 @@ var (
 	headerStyle  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Width(s.Fill))
 	titleStyle   = s.Of(s.FontSize(20), s.FontWeight(s.Bold), s.Grow(1))
 	mutedStyle   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	errStyle     = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
-	bannerStyle  = s.Of(s.Padding(8, 12), s.Radius(8), s.Background(s.Palette.Surface), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 	listStyle    = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(8))
 	rowStyle     = s.Of(s.Padding(12), s.Radius(10), s.Gap(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	rowSelected  = s.Of(s.BorderColor(s.Palette.Accent))
@@ -614,19 +616,21 @@ func (a *Desktop) View() func() {
 }
 
 func (a *Desktop) view() {
-	a.applyTheme(ui.Current(), a.mgr.Settings().Theme)
-	ui.ToastViewport(func(v ui.Element) { v.Style(s.Margin(s.AutoMargin)) })
+	a.ctx = ui.Current()
+	a.applyTheme(a.ctx, a.mgr.Settings().Theme)
+	ui.ToastViewportBase(a.toastViewport, a.renderToast)
 	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.openAddDialog() })
 	ui.Row().Style(pageStyle).OnFileDrop(func(files []string) { a.HandlePaths(files) }).Children(func() {
 		a.sidebar()
 		ui.Column().Style(mainStyle).Children(func() {
 			a.header()
-			ui.Show(func() bool { return a.notice.Get() != "" }, func() {
-				ui.Text(a.notice).Style(bannerStyle)
-			})
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Stretch), s.Gap(12)).Children(func() {
 				a.list()
-				ui.Dynamic(func() { a.detailsPanel() })
+				ui.Dynamic(func() {
+					if _, ok := a.selectedRow(); ok {
+						a.detailsPanel()
+					}
+				})
 			})
 			a.footer()
 		})
@@ -637,8 +641,15 @@ func (a *Desktop) view() {
 
 func (a *Desktop) sidebar() {
 	ui.Column().Style(sideStyle).Children(func() {
-		ui.Text("Intunja").Style(s.FontSize(20), s.FontWeight(s.Bold))
-		ui.Text("BitTorrent downloads").Style(mutedStyle)
+		ui.Row().Style(brandStyle).Children(func() {
+			ui.Row().Style(logoTile).Children(func() {
+				ui.Image(logoSVG).Style(s.Width(26), s.Height(26)).Label("Intunja logo")
+			})
+			ui.Column().Children(func() {
+				ui.Text("Intunja").Style(s.FontSize(20), s.FontWeight(s.Bold))
+				ui.Text("BitTorrent downloads").Style(mutedStyle)
+			})
+		})
 		ui.Box().Style(s.Height(8))
 		for _, f := range filters {
 			id, label := f.id, f.label
@@ -651,8 +662,6 @@ func (a *Desktop) sidebar() {
 		}
 		ui.Box().Style(s.Grow(1))
 		ui.Button("Settings").Style(navStyle).OnClick(a.openSettings)
-		ui.Button("Add magnet").Style(navStyle).OnClick(a.openAddDialog)
-		ui.Button("Add .torrent").Style(navStyle).OnClick(a.addTorrentFile)
 	})
 }
 
@@ -721,10 +730,6 @@ func (a *Desktop) list() {
 func (a *Desktop) detailsPanel() {
 	r, ok := a.selectedRow()
 	if !ok {
-		ui.Column().Style(detailStyle).Children(func() {
-			ui.Text("Details").Style(detailTitle)
-			ui.Text("Select a torrent to see its details and files.").Style(mutedStyle)
-		})
 		return
 	}
 	ui.Column().Style(detailStyle).Children(func() {
@@ -768,7 +773,7 @@ func (a *Desktop) detailsPanel() {
 					if file.Started {
 						ui.Button("Pause file").OnClick(func() {
 							if err := a.mgr.StopFile(ih, file.Path); err != nil {
-								a.setNotice("Could not pause file: " + err.Error())
+								a.toast(toastError, "Could not pause file: "+err.Error())
 								return
 							}
 							a.afterChange()
@@ -776,7 +781,7 @@ func (a *Desktop) detailsPanel() {
 					} else {
 						ui.Button("Start file").OnClick(func() {
 							if err := a.mgr.StartFile(ih, file.Path); err != nil {
-								a.setNotice("Could not start file: " + err.Error())
+								a.toast(toastError, "Could not start file: "+err.Error())
 								return
 							}
 							a.afterChange()
@@ -802,9 +807,9 @@ func (a *Desktop) addDialog() {
 			ui.Text("Paste a magnet link").Style(fieldLabel)
 			ui.TextInput(a.magnetInput).Label("Magnet link").Placeholder("magnet:?xt=urn:btih:...").Style(inputStyle)
 			ui.Text("Save to another folder (optional)").Style(fieldLabel)
-			ui.TextInput(a.addDest).Label("Add destination").Placeholder("Use the default download folder").Style(inputStyle)
-			ui.Show(func() bool { return a.addError.Get() != "" }, func() {
-				ui.Text(a.addError).Style(errStyle)
+			ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.TextInput(a.addDest).Label("Add destination").Placeholder("Use the default download folder").Style(s.Grow(1))
+				ui.Button("Browse…").OnClick(a.pickAddDestination)
 			})
 			ui.Row().Style(dialogRow).Children(func() {
 				ui.Button("Cancel").OnClick(func() { a.addOpen.Set(false) })
@@ -847,9 +852,6 @@ func (a *Desktop) settingsDialog() {
 					ui.Divider()
 					ui.Text("Updates").Style(sectionTitle)
 					ui.Text("Current version: " + a.version).Style(mutedStyle)
-					ui.Show(func() bool { return a.updateStatus.Get() != "" }, func() {
-						ui.Text(a.updateStatus).Style(mutedStyle)
-					})
 					ui.Show(func() bool { return a.updateVersion.Get() != "" }, func() {
 						ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
 							ui.Text("Release notes").Style(fieldLabel)
@@ -877,9 +879,6 @@ func (a *Desktop) settingsDialog() {
 					ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Button("Open data folder").OnClick(a.openDataFolder)
 						ui.Button("Add .torrent file").OnClick(a.addTorrentFile)
-					})
-					ui.Show(func() bool { return a.setError.Get() != "" }, func() {
-						ui.Text(a.setError).Style(errStyle)
 					})
 				})
 			})

@@ -181,7 +181,7 @@ func Run(version string) error {
 			MinHeight:       540,
 			Hidden:          startHidden,
 			StateKey:        "main",
-			BackgroundColor: "light-dark(#ffffff, #17181a)",
+			BackgroundColor: "light-dark(#F4F7FF, #091540)",
 			Content:         ui.View(d.View()),
 		})
 		stateMu.Lock()

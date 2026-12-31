@@ -157,6 +157,9 @@ func TestDesktopEmptyStateAndAddMagnetValidation(t *testing.T) {
 	if !tt.HasText("Intunja 1.2.3") {
 		t.Fatalf("version footer missing; texts: %v", tt.Texts())
 	}
+	if tt.HasText("Details") {
+		t.Fatalf("details panel should be hidden with no torrent selected; texts: %v", tt.Texts())
+	}
 	if err := tt.Click("Add magnet"); err != nil {
 		t.Fatal(err)
 	}
@@ -166,8 +169,16 @@ func TestDesktopEmptyStateAndAddMagnetValidation(t *testing.T) {
 	if err := tt.Click("Add"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	if !tt.HasText("Paste a magnet link first.") {
 		t.Fatalf("empty magnet validation missing; texts: %v", tt.Texts())
+	}
+	// Toasts show at the top right.
+	tt.Advance(400 * time.Millisecond)
+	if r, ok := tt.Find("Paste a magnet link first."); !ok {
+		t.Fatal("could not find the toast")
+	} else if r.X < 700 || r.Y > 40 || r.X+r.W > 1110 {
+		t.Fatalf("toast rect %+v is not at the top right", r)
 	}
 	if err := tt.Focus("Magnet link"); err != nil {
 		t.Fatal(err)
@@ -176,13 +187,19 @@ func TestDesktopEmptyStateAndAddMagnetValidation(t *testing.T) {
 	if err := tt.Click("Add"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	if !tt.HasText("Torrent added") {
-		t.Fatalf("success notice missing; texts: %v", tt.Texts())
+		t.Fatalf("success toast missing; texts: %v", tt.Texts())
 	}
 	if got := len(m.Snapshot()); got != 1 {
 		t.Fatalf("torrent count = %d, want 1", got)
 	}
-	// Duplicate magnet keeps the dialog open with an inline error.
+	// Wait for the toasts to close before clicking the toolbar again.
+	tt.Advance(5 * time.Second)
+	if tt.HasText("Torrent added") {
+		t.Fatal("toast did not close after its time")
+	}
+	// Duplicate magnet keeps the dialog open and shows an error toast.
 	if err := tt.Click("Add magnet"); err != nil {
 		t.Fatal(err)
 	}
@@ -193,9 +210,19 @@ func TestDesktopEmptyStateAndAddMagnetValidation(t *testing.T) {
 	if err := tt.Click("Add"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("already in the list") {
-		t.Fatalf("duplicate error missing; texts: %v", tt.Texts())
+	tt.Frame()
+	if !hasTextContaining(tt.Texts(), "already in the list") {
+		t.Fatalf("duplicate error toast missing; texts: %v", tt.Texts())
 	}
+}
+
+func hasTextContaining(texts []string, sub string) bool {
+	for _, text := range texts {
+		if strings.Contains(text, sub) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestDesktopFilterSearchAndDetailsActions(t *testing.T) {
@@ -274,6 +301,10 @@ func TestDesktopSettingsToggleAndUpdateFlow(t *testing.T) {
 	if err := tt.Click("Save settings"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
+	if !tt.HasText("Settings saved") {
+		t.Fatalf("settings saved toast missing; texts: %v", tt.Texts())
+	}
 	if m.Settings().Notifications {
 		t.Fatal("notifications setting was not saved as false")
 	}
@@ -288,6 +319,10 @@ func TestDesktopSettingsToggleAndUpdateFlow(t *testing.T) {
 	if err := tt.Click("Check for updates"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
+	if !tt.HasText("Checking for updates…") {
+		t.Fatalf("update loading toast missing; texts: %v", tt.Texts())
+	}
 	select {
 	case fn := <-posted:
 		fn()
@@ -296,7 +331,7 @@ func TestDesktopSettingsToggleAndUpdateFlow(t *testing.T) {
 	}
 	tt.Frame()
 	if !tt.HasText("Version 9.9.9 is available.") {
-		t.Fatalf("update status missing; texts: %v", tt.Texts())
+		t.Fatalf("update toast missing; texts: %v", tt.Texts())
 	}
 	if err := tt.Click("Install update"); err != nil {
 		t.Fatal(err)
@@ -315,7 +350,7 @@ func TestDesktopSettingsToggleAndUpdateFlow(t *testing.T) {
 		t.Fatalf("update not installed/relaunched: installed=%v relaunched=%v", up.installed, up.relaunched)
 	}
 	if !tt.HasText("Update installed. Restarting…") {
-		t.Fatalf("install status missing; texts: %v", tt.Texts())
+		t.Fatalf("install toast missing; texts: %v", tt.Texts())
 	}
 }
 
@@ -332,8 +367,9 @@ func TestDesktopUpdatesDisabledAndErrors(t *testing.T) {
 	if err := tt.Click("Check for updates"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	if !tt.HasText("Updates are not available in this build.") {
-		t.Fatalf("disabled update message missing; texts: %v", tt.Texts())
+		t.Fatalf("disabled update toast missing; texts: %v", tt.Texts())
 	}
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
@@ -358,13 +394,15 @@ func TestDesktopPathHandlingAndSettingsErrors(t *testing.T) {
 	defer tt.Close()
 
 	a.HandlePaths([]string{"/tmp/not-a-torrent.txt"})
-	if !strings.Contains(a.notice.Peek(), "Unsupported file") {
-		t.Fatalf("notice = %q", a.notice.Peek())
+	tt.Frame()
+	if !hasTextContaining(tt.Texts(), "Unsupported file") {
+		t.Fatalf("unsupported file toast missing; texts: %v", tt.Texts())
 	}
-	// A missing torrent file gives an error notice.
+	// A missing torrent file gives an error toast.
 	a.HandlePaths([]string{"/tmp/does-not-exist.torrent"})
-	if !strings.Contains(a.notice.Peek(), "invalid torrent source") {
-		t.Fatalf("missing file notice = %q", a.notice.Peek())
+	tt.Frame()
+	if !hasTextContaining(tt.Texts(), "invalid torrent source") {
+		t.Fatalf("missing file toast missing; texts: %v", tt.Texts())
 	}
 
 	if err := tt.Click("Settings"); err != nil {
