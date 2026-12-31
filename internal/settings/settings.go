@@ -31,6 +31,7 @@ type Settings struct {
 	StartMinimized      bool     `json:"startMinimized"`
 	CloseToTray         bool     `json:"closeToTray"`
 	Notifications       bool     `json:"notifications"`
+	TourSeen            bool     `json:"tourSeen,omitempty"`
 	Theme               string   `json:"theme"`
 	Queued              []string `json:"queued,omitempty"`
 	WindowWidth         int      `json:"windowWidth,omitempty"`

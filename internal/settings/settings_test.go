@@ -17,6 +17,9 @@ func TestLoadDefaultsAndRoundTrip(t *testing.T) {
 	if got.MaxConcurrent != 3 || got.Theme != ThemeSystem || got.IncomingPort != 50007 || !got.CloseToTray {
 		t.Fatalf("unexpected defaults: %+v", got)
 	}
+	if got.TourSeen {
+		t.Fatalf("new settings should show the tour: %+v", got)
+	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("settings file not created: %v", err)
 	}
@@ -26,6 +29,7 @@ func TestLoadDefaultsAndRoundTrip(t *testing.T) {
 	next.MaxDownloadRateKBps = 512
 	next.Theme = ThemeDark
 	next.Notifications = false
+	next.TourSeen = true
 	if err := st.Set(next); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +38,7 @@ func TestLoadDefaultsAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got2 := st2.Get()
-	if got2.DownloadDir != next.DownloadDir || got2.MaxConcurrent != 5 || got2.MaxDownloadRateKBps != 512 || got2.Theme != ThemeDark || got2.Notifications {
+	if got2.DownloadDir != next.DownloadDir || got2.MaxConcurrent != 5 || got2.MaxDownloadRateKBps != 512 || got2.Theme != ThemeDark || got2.Notifications || !got2.TourSeen {
 		t.Fatalf("round trip mismatch: %+v", got2)
 	}
 }

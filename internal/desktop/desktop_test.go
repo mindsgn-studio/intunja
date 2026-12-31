@@ -115,11 +115,16 @@ func freePort(t *testing.T) int {
 }
 
 func newTestManager(t *testing.T) *downloads.Manager {
+	return newTestManagerWithTour(t, true)
+}
+
+func newTestManagerWithTour(t *testing.T, tourSeen bool) *downloads.Manager {
 	t.Helper()
 	dir := t.TempDir()
 	s := settings.Defaults(filepath.Join(dir, "downloads"))
 	s.IncomingPort = freePort(t)
 	s.MaxConcurrent = 2
+	s.TourSeen = tourSeen
 	data, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -455,6 +460,123 @@ func TestDesktopCompletionNotifications(t *testing.T) {
 		t.Fatalf("disabled notification was sent: %v", plat.notifications)
 	}
 	plat.mu.Unlock()
+}
+
+func TestDesktopSpotlightTourFirstRunAndSkip(t *testing.T) {
+	m := newTestManagerWithTour(t, false)
+	plat := &fakePlatform{}
+	a := NewDesktop(m, "1.2.3", plat, &fakeUpdater{})
+	tt := ui.NewTester(a.View(), 1120, 740)
+	defer tt.Close()
+	tt.Frame()
+
+	if !tt.HasText("1 of 4") || !tt.HasText("Add a download") || !tt.HasText("Skip") || !tt.HasText("Next") {
+		t.Fatalf("first tour step missing; texts: %v", tt.Texts())
+	}
+	if err := tt.Click("Skip"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("1 of 4") || tt.HasText("Add a download") {
+		t.Fatalf("tour did not close after Skip; texts: %v", tt.Texts())
+	}
+	if !m.Settings().TourSeen {
+		t.Fatal("skip did not mark the tour as seen")
+	}
+
+	// A returning user does not see the tour again.
+	a2 := NewDesktop(m, "1.2.3", plat, &fakeUpdater{})
+	tt2 := ui.NewTester(a2.View(), 1120, 740)
+	defer tt2.Close()
+	tt2.Frame()
+	if tt2.HasText("1 of 4") || tt2.HasText("Add a download") {
+		t.Fatalf("tour showed again for a returning user; texts: %v", tt2.Texts())
+	}
+}
+
+func TestDesktopSpotlightTourComplete(t *testing.T) {
+	m := newTestManagerWithTour(t, false)
+	plat := &fakePlatform{}
+	a := NewDesktop(m, "1.2.3", plat, &fakeUpdater{})
+	tt := ui.NewTester(a.View(), 1120, 740)
+	defer tt.Close()
+	tt.Frame()
+
+	stepTitles := []string{"Open a .torrent file", "Find a torrent", "Make it yours"}
+	for i, title := range stepTitles {
+		if err := tt.Click("Next"); err != nil {
+			t.Fatalf("step %d Next: %v", i+1, err)
+		}
+		tt.Frame()
+		wantCount := []string{"2 of 4", "3 of 4", "4 of 4"}[i]
+		if !tt.HasText(wantCount) || !tt.HasText(title) {
+			t.Fatalf("step %d content missing (%q, %q); texts: %v", i+1, wantCount, title, tt.Texts())
+		}
+	}
+	if tt.HasText("Skip") {
+		t.Fatalf("Skip should be hidden on the last step; texts: %v", tt.Texts())
+	}
+	if !tt.HasText("Done") {
+		t.Fatalf("Done button missing on the last step; texts: %v", tt.Texts())
+	}
+	if err := tt.Click("Done"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("4 of 4") || tt.HasText("Make it yours") {
+		t.Fatalf("tour did not close after Done; texts: %v", tt.Texts())
+	}
+	if !m.Settings().TourSeen {
+		t.Fatal("Done did not mark the tour as seen")
+	}
+}
+
+func TestDesktopSpotlightTourKeyboard(t *testing.T) {
+	m := newTestManagerWithTour(t, false)
+	plat := &fakePlatform{}
+	a := NewDesktop(m, "1.2.3", plat, &fakeUpdater{})
+	tt := ui.NewTester(a.View(), 1120, 740)
+	defer tt.Close()
+	tt.Frame()
+
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if !tt.HasText("2 of 4") || !tt.HasText("Open a .torrent file") {
+		t.Fatalf("Right arrow did not move to step 2; texts: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	if !tt.HasText("1 of 4") || !tt.HasText("Add a download") {
+		t.Fatalf("Left arrow did not move back to step 1; texts: %v", tt.Texts())
+	}
+
+	// Escape skips and records the tour as seen.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tt.HasText("1 of 4") {
+		t.Fatalf("Escape did not close the tour; texts: %v", tt.Texts())
+	}
+	if !m.Settings().TourSeen {
+		t.Fatal("Escape did not mark the tour as seen")
+	}
+}
+
+func TestDesktopSpotlightTourTargetClickThrough(t *testing.T) {
+	m := newTestManagerWithTour(t, false)
+	plat := &fakePlatform{}
+	a := NewDesktop(m, "1.2.3", plat, &fakeUpdater{})
+	tt := ui.NewTester(a.View(), 1120, 740)
+	defer tt.Close()
+	tt.Frame()
+
+	// The highlighted control stays usable through the cutout.
+	if err := tt.Click("Add magnet"); err != nil {
+		t.Fatalf("highlighted Add magnet is blocked: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Add torrent") {
+		t.Fatalf("add dialog did not open from the highlighted control; texts: %v", tt.Texts())
+	}
 }
 
 func TestDesktopSidebarFilterAndSearch(t *testing.T) {

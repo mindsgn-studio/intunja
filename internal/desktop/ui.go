@@ -55,6 +55,14 @@ type Desktop struct {
 	updateProgress   *ui.Signal[float64]
 	updateChecking   *ui.Signal[bool]
 	updateInstalling *ui.Signal[bool]
+
+	tourOpen     *ui.Signal[bool]
+	tourStep     *ui.Signal[int]
+	tourHole     *ui.Signal[ui.Rect]
+	tourAdd      ui.Element
+	tourTorrent  ui.Element
+	tourSearch   ui.Element
+	tourSettings ui.Element
 }
 
 // NewDesktop creates the UI controller from an already initialized manager.
@@ -99,6 +107,10 @@ func NewDesktop(mgr *downloads.Manager, version string, platform Platform, updat
 	a.updateProgress = ui.NewSignal(float64(0))
 	a.updateChecking = ui.NewSignal(false)
 	a.updateInstalling = ui.NewSignal(false)
+
+	a.tourOpen = ui.NewSignal(!mgr.Settings().TourSeen)
+	a.tourStep = ui.NewSignal(0)
+	a.tourHole = ui.NewSignal(ui.Rect{})
 	return a
 }
 
@@ -637,6 +649,8 @@ func (a *Desktop) view() {
 	})
 	a.addDialog()
 	a.settingsDialog()
+	a.spotlightTour()
+	ui.AfterFrame(a.syncTourHole)
 }
 
 func (a *Desktop) sidebar() {
@@ -661,16 +675,16 @@ func (a *Desktop) sidebar() {
 			})).OnClick(func() { a.filter.Set(id) }).Label(label)
 		}
 		ui.Box().Style(s.Grow(1))
-		ui.Button("Settings").Style(navStyle).OnClick(a.openSettings)
+		ui.Button("Settings").Style(navStyle).Ref(&a.tourSettings).OnClick(a.openSettings)
 	})
 }
 
 func (a *Desktop) header() {
 	ui.Row().Style(headerStyle).Children(func() {
 		ui.Text("Downloads").Style(titleStyle)
-		ui.SearchField(a.search).Label("Search torrents").Placeholder("Search torrents").Style(s.Width(230))
-		ui.PrimaryButton("Add magnet").OnClick(a.openAddDialog)
-		ui.Button("Add .torrent").OnClick(a.addTorrentFile)
+		ui.SearchField(a.search).Ref(&a.tourSearch).Label("Search torrents").Placeholder("Search torrents").Style(s.Width(230))
+		ui.PrimaryButton("Add magnet").Ref(&a.tourAdd).OnClick(a.openAddDialog)
+		ui.Button("Add .torrent").Ref(&a.tourTorrent).OnClick(a.addTorrentFile)
 	})
 }
 
