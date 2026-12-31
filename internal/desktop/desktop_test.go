@@ -230,6 +230,36 @@ func hasTextContaining(texts []string, sub string) bool {
 	return false
 }
 
+func TestDesktopAddDestinationBrowse(t *testing.T) {
+	m := newTestManager(t)
+	dir := filepath.Join(t.TempDir(), "chosen")
+	plat := &fakePlatform{pickedDir: dir}
+	a := NewDesktop(m, "1.2.3", plat, &fakeUpdater{})
+	tt := ui.NewTester(a.View(), 1120, 740)
+	defer tt.Close()
+
+	if err := tt.Click("Add magnet"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Browse…"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Focus("Magnet link"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("magnet:?xt=urn:btih:" + desktopHash)
+	if err := tt.Click("Add"); err != nil {
+		t.Fatal(err)
+	}
+	rows := m.Snapshot()
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(rows))
+	}
+	if rows[0].Destination != dir {
+		t.Fatalf("destination = %q, want %q", rows[0].Destination, dir)
+	}
+}
+
 func TestDesktopFilterSearchAndDetailsActions(t *testing.T) {
 	m := newTestManager(t)
 	if _, err := m.AddMagnet("magnet:?xt=urn:btih:"+desktopHash, ""); err != nil {
