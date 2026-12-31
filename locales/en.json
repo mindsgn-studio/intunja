@@ -1,0 +1,1029 @@
+{
+  "@@locale": "en",
+
+  "appName": "Intunja",
+  "@appName": {
+    "description": "Product name shown in the window title, sidebar brand and tray tooltip."
+  },
+
+  "brandLogoLabel": "Intunja logo",
+  "@brandLogoLabel": {
+    "description": "Accessibility label for the Intunja logo image."
+  },
+
+  "tagline": "BitTorrent downloads",
+  "@tagline": {
+    "description": "Short tagline under the Intunja brand name in the sidebar."
+  },
+
+  "footerStatus": "Intunja {version} · {active} active · ↓ {download} · ↑ {upload}",
+  "@footerStatus": {
+    "description": "Status line at the bottom of the main window.",
+    "placeholders": {
+      "version": { "type": "String", "example": "1.0.0" },
+      "active": { "type": "int", "example": "2" },
+      "download": { "type": "String", "example": "1.2 MB/s" },
+      "upload": { "type": "String", "example": "64.0 KB/s" }
+    }
+  },
+
+  "trayTooltip": "Intunja — {active} active, ↓ {download}, ↑ {upload}",
+  "@trayTooltip": {
+    "description": "Tooltip for the system tray icon.",
+    "placeholders": {
+      "active": { "type": "int", "example": "2" },
+      "download": { "type": "String", "example": "1.2 MB/s" },
+      "upload": { "type": "String", "example": "64.0 KB/s" }
+    }
+  },
+
+  "unknownError": "unknown error",
+  "@unknownError": {
+    "description": "Fallback text when an error has no message."
+  },
+
+  "filterAll": "All",
+  "@filterAll": {
+    "description": "Filter label that shows every torrent."
+  },
+
+  "statusQueued": "Queued",
+  "@statusQueued": {
+    "description": "Status badge and filter label for a queued torrent."
+  },
+
+  "statusFetching": "Fetching metadata",
+  "@statusFetching": {
+    "description": "Status badge for a torrent whose metadata is not loaded yet."
+  },
+
+  "statusDownloading": "Downloading",
+  "@statusDownloading": {
+    "description": "Status badge and filter label for an active download."
+  },
+
+  "statusSeeding": "Seeding",
+  "@statusSeeding": {
+    "description": "Status badge for a completed torrent that is seeding."
+  },
+
+  "statusCompleted": "Completed",
+  "@statusCompleted": {
+    "description": "Status badge and filter label for a completed torrent."
+  },
+
+  "statusPaused": "Paused",
+  "@statusPaused": {
+    "description": "Status badge and filter label for a paused torrent."
+  },
+
+  "settingsTitle": "Settings",
+  "@settingsTitle": {
+    "description": "Sidebar button and heading of the settings dialog."
+  },
+
+  "downloadsTitle": "Downloads",
+  "@downloadsTitle": {
+    "description": "Heading of the main downloads view."
+  },
+
+  "searchTorrents": "Search torrents",
+  "@searchTorrents": {
+    "description": "Accessibility label and placeholder of the torrent search field."
+  },
+
+  "addMagnet": "Add magnet",
+  "@addMagnet": {
+    "description": "Toolbar button that opens the add magnet dialog."
+  },
+
+  "addTorrent": "Add .torrent",
+  "@addTorrent": {
+    "description": "Toolbar button that opens a .torrent file picker."
+  },
+
+  "torrentsListLabel": "Torrents",
+  "@torrentsListLabel": {
+    "description": "Accessibility label for the torrent list."
+  },
+
+  "emptyTitle": "No torrents here",
+  "@emptyTitle": {
+    "description": "Heading shown when the torrent list is empty."
+  },
+
+  "emptyDescription": "Add a magnet link or a .torrent file to start downloading.",
+  "@emptyDescription": {
+    "description": "Help text shown when the torrent list is empty."
+  },
+
+  "progressForLabel": "Progress for {name}",
+  "@progressForLabel": {
+    "description": "Accessibility label for a torrent progress bar.",
+    "placeholders": {
+      "name": { "type": "String", "example": "Ubuntu ISO" }
+    }
+  },
+
+  "peerCount": "{count, plural, one {# peer} other {# peers}}",
+  "@peerCount": {
+    "description": "Number of connected peers shown in a torrent row.",
+    "placeholders": {
+      "count": { "type": "int", "example": "3" }
+    }
+  },
+
+  "transferProgress": "{downloaded} / {size}",
+  "@transferProgress": {
+    "description": "Downloaded size out of total size shown in a torrent row.",
+    "placeholders": {
+      "downloaded": { "type": "String", "example": "12.0 MB" },
+      "size": { "type": "String", "example": "64.0 MB" }
+    }
+  },
+
+  "downloadRate": "↓ {rate}",
+  "@downloadRate": {
+    "description": "Download speed shown in a torrent row.",
+    "placeholders": {
+      "rate": { "type": "String", "example": "1.2 MB/s" }
+    }
+  },
+
+  "uploadRate": "↑ {rate}",
+  "@uploadRate": {
+    "description": "Upload speed shown in a torrent row.",
+    "placeholders": {
+      "rate": { "type": "String", "example": "64.0 KB/s" }
+    }
+  },
+
+  "percentValue": "{percent}%",
+  "@percentValue": {
+    "description": "A percentage value shown in a progress label.",
+    "placeholders": {
+      "percent": { "type": "String", "example": "42.5" }
+    }
+  },
+
+  "selectedProgressLabel": "Selected torrent progress",
+  "@selectedProgressLabel": {
+    "description": "Accessibility label for the selected torrent progress bar."
+  },
+
+  "detailsSize": "{downloaded} of {size}",
+  "@detailsSize": {
+    "description": "Downloaded size out of total size shown in the details panel.",
+    "placeholders": {
+      "downloaded": { "type": "String", "example": "12.0 MB" },
+      "size": { "type": "String", "example": "64.0 MB" }
+    }
+  },
+
+  "detailsTransfer": "Download: {download} · Upload: {upload}",
+  "@detailsTransfer": {
+    "description": "Download and upload speeds shown in the details panel.",
+    "placeholders": {
+      "download": { "type": "String", "example": "1.2 MB/s" },
+      "upload": { "type": "String", "example": "64.0 KB/s" }
+    }
+  },
+
+  "detailsPeers": "Peers: {peers} · Seeders: {seeders}",
+  "@detailsPeers": {
+    "description": "Peer and seeder counts shown in the details panel.",
+    "placeholders": {
+      "peers": { "type": "int", "example": "3" },
+      "seeders": { "type": "int", "example": "1" }
+    }
+  },
+
+  "detailsDestination": "Save to: {destination}",
+  "@detailsDestination": {
+    "description": "Destination folder shown in the details panel.",
+    "placeholders": {
+      "destination": { "type": "String", "example": "/Users/me/Downloads" }
+    }
+  },
+
+  "detailsInfoHash": "Info hash: {hash}",
+  "@detailsInfoHash": {
+    "description": "Info hash shown in the details panel.",
+    "placeholders": {
+      "hash": { "type": "String", "example": "0123456789abcdef" }
+    }
+  },
+
+  "pause": "Pause",
+  "@pause": {
+    "description": "Button that pauses a torrent."
+  },
+
+  "resume": "Resume",
+  "@resume": {
+    "description": "Button that resumes a torrent."
+  },
+
+  "openFolder": "Open folder",
+  "@openFolder": {
+    "description": "Button that opens the torrent download folder."
+  },
+
+  "showInFolder": "Show in folder",
+  "@showInFolder": {
+    "description": "Button that reveals the torrent in the file manager."
+  },
+
+  "copyMagnet": "Copy magnet",
+  "@copyMagnet": {
+    "description": "Button that copies the torrent magnet link."
+  },
+
+  "remove": "Remove",
+  "@remove": {
+    "description": "Button that removes a torrent; also a confirmation button."
+  },
+
+  "filesTitle": "Files",
+  "@filesTitle": {
+    "description": "Heading for the torrent file list."
+  },
+
+  "filesEmpty": "File list appears when metadata loads.",
+  "@filesEmpty": {
+    "description": "Placeholder shown when a torrent has no file list yet."
+  },
+
+  "fileProgress": "{percent}% · {size}",
+  "@fileProgress": {
+    "description": "Progress and size for one file in the torrent file list.",
+    "placeholders": {
+      "percent": { "type": "String", "example": "42.5" },
+      "size": { "type": "String", "example": "12.0 MB" }
+    }
+  },
+
+  "pauseFile": "Pause file",
+  "@pauseFile": {
+    "description": "Button that pauses one file in a torrent."
+  },
+
+  "startFile": "Start file",
+  "@startFile": {
+    "description": "Button that starts one file in a torrent."
+  },
+
+  "addDialogTitle": "Add torrent",
+  "@addDialogTitle": {
+    "description": "Heading of the add torrent dialog."
+  },
+
+  "pasteMagnetLabel": "Paste a magnet link",
+  "@pasteMagnetLabel": {
+    "description": "Label above the magnet link input in the add dialog."
+  },
+
+  "magnetLinkLabel": "Magnet link",
+  "@magnetLinkLabel": {
+    "description": "Accessibility label for the magnet link input."
+  },
+
+  "magnetPlaceholder": "magnet:?xt=urn:btih:...",
+  "@magnetPlaceholder": {
+    "description": "Technical example placeholder for the magnet link input."
+  },
+
+  "addDestinationLabel": "Save to another folder (optional)",
+  "@addDestinationLabel": {
+    "description": "Label above the optional destination input in the add dialog."
+  },
+
+  "addDestinationInputLabel": "Add destination",
+  "@addDestinationInputLabel": {
+    "description": "Accessibility label for the optional destination input."
+  },
+
+  "addDestinationPlaceholder": "Use the default download folder",
+  "@addDestinationPlaceholder": {
+    "description": "Placeholder for the optional destination input."
+  },
+
+  "browse": "Browse…",
+  "@browse": {
+    "description": "Button that opens a folder picker beside a folder input."
+  },
+
+  "cancel": "Cancel",
+  "@cancel": {
+    "description": "Button that dismisses a dialog; also a confirmation button."
+  },
+
+  "add": "Add",
+  "@add": {
+    "description": "Primary button that confirms adding a torrent."
+  },
+
+  "downloadFolderLabel": "Download folder",
+  "@downloadFolderLabel": {
+    "description": "Label for the download folder setting and its input."
+  },
+
+  "maxConcurrentLabel": "Maximum concurrent downloads",
+  "@maxConcurrentLabel": {
+    "description": "Label for the maximum concurrent downloads setting."
+  },
+
+  "concurrentInputLabel": "Concurrent downloads",
+  "@concurrentInputLabel": {
+    "description": "Accessibility label for the concurrent downloads input."
+  },
+
+  "downloadLimitLabel": "Download limit in KB/s (0 = unlimited)",
+  "@downloadLimitLabel": {
+    "description": "Label for the download rate limit setting."
+  },
+
+  "downloadLimitInputLabel": "Download limit",
+  "@downloadLimitInputLabel": {
+    "description": "Accessibility label for the download rate limit input and its validation message."
+  },
+
+  "uploadLimitLabel": "Upload limit in KB/s (0 = unlimited)",
+  "@uploadLimitLabel": {
+    "description": "Label for the upload rate limit setting."
+  },
+
+  "uploadLimitInputLabel": "Upload limit",
+  "@uploadLimitInputLabel": {
+    "description": "Accessibility label for the upload rate limit input and its validation message."
+  },
+
+  "incomingPortLabel": "Incoming port",
+  "@incomingPortLabel": {
+    "description": "Label for the incoming port setting and its input."
+  },
+
+  "seedingEnabled": "Seeding enabled",
+  "@seedingEnabled": {
+    "description": "Switch label that enables seeding."
+  },
+
+  "startAtLogin": "Start at login",
+  "@startAtLogin": {
+    "description": "Switch label that starts the app at login."
+  },
+
+  "startMinimized": "Start minimized to tray",
+  "@startMinimized": {
+    "description": "Switch label that starts the app minimized to the tray."
+  },
+
+  "closeToTray": "Close window to tray",
+  "@closeToTray": {
+    "description": "Switch label that hides the app to the tray when closed."
+  },
+
+  "notificationsEnabled": "Show completion notifications",
+  "@notificationsEnabled": {
+    "description": "Switch label that enables completion notifications."
+  },
+
+  "themeLabel": "Theme",
+  "@themeLabel": {
+    "description": "Label for the theme setting and its select control."
+  },
+
+  "themeSystem": "System",
+  "@themeSystem": {
+    "description": "Theme option that follows the operating system."
+  },
+
+  "themeLight": "Light",
+  "@themeLight": {
+    "description": "Light theme option."
+  },
+
+  "themeDark": "Dark",
+  "@themeDark": {
+    "description": "Dark theme option."
+  },
+
+  "updatesTitle": "Updates",
+  "@updatesTitle": {
+    "description": "Heading for the updates section in settings."
+  },
+
+  "currentVersion": "Current version: {version}",
+  "@currentVersion": {
+    "description": "Installed app version shown in settings.",
+    "placeholders": {
+      "version": { "type": "String", "example": "1.0.0" }
+    }
+  },
+
+  "releaseNotes": "Release notes",
+  "@releaseNotes": {
+    "description": "Label above the update release notes."
+  },
+
+  "installUpdate": "Install update",
+  "@installUpdate": {
+    "description": "Button that downloads and installs an update."
+  },
+
+  "checkForUpdates": "Check for updates",
+  "@checkForUpdates": {
+    "description": "Button that checks for an update."
+  },
+
+  "releasesPage": "Releases page",
+  "@releasesPage": {
+    "description": "Button that opens the releases page in a browser."
+  },
+
+  "diagnosticsTitle": "Diagnostics",
+  "@diagnosticsTitle": {
+    "description": "Heading for the diagnostics section in settings."
+  },
+
+  "settingsFile": "Settings file: {path}",
+  "@settingsFile": {
+    "description": "Path of the settings file shown in diagnostics.",
+    "placeholders": {
+      "path": { "type": "String", "example": "/Users/me/settings.json" }
+    }
+  },
+
+  "openDataFolder": "Open data folder",
+  "@openDataFolder": {
+    "description": "Button that opens the app data folder."
+  },
+
+  "addTorrentFileButton": "Add .torrent file",
+  "@addTorrentFileButton": {
+    "description": "Button that opens a .torrent file picker from settings."
+  },
+
+  "saveSettings": "Save settings",
+  "@saveSettings": {
+    "description": "Primary button that saves the settings dialog."
+  },
+
+  "torrentAdded": "Torrent added",
+  "@torrentAdded": {
+    "description": "Success toast after adding a torrent."
+  },
+
+  "torrentRemoved": "Torrent removed",
+  "@torrentRemoved": {
+    "description": "Success toast after removing a torrent."
+  },
+
+  "settingsSaved": "Settings saved",
+  "@settingsSaved": {
+    "description": "Success toast after saving settings."
+  },
+
+  "magnetCopied": "Magnet link copied",
+  "@magnetCopied": {
+    "description": "Success toast after copying a magnet link."
+  },
+
+  "downloadCompleteTitle": "Download complete",
+  "@downloadCompleteTitle": {
+    "description": "Title of the completion toast and system notification."
+  },
+
+  "errorUnsupportedLink": "Unsupported link. Use a magnet link.",
+  "@errorUnsupportedLink": {
+    "description": "Warning toast for a link that is not a magnet link."
+  },
+
+  "errorUnsupportedFile": "Unsupported file: {name}",
+  "@errorUnsupportedFile": {
+    "description": "Warning toast for a dropped or opened file that is not a .torrent file.",
+    "placeholders": {
+      "name": { "type": "String", "example": "notes.txt" }
+    }
+  },
+
+  "errorPasteMagnetFirst": "Paste a magnet link first.",
+  "@errorPasteMagnetFirst": {
+    "description": "Validation toast when adding a torrent with an empty magnet input."
+  },
+
+  "errorOpenFolderPicker": "Could not open folder picker: {detail}",
+  "@errorOpenFolderPicker": {
+    "description": "Error toast when the folder picker fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "permission denied" }
+    }
+  },
+
+  "errorOpenFilePicker": "Could not open file picker: {detail}",
+  "@errorOpenFilePicker": {
+    "description": "Error toast when the .torrent file picker fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "permission denied" }
+    }
+  },
+
+  "errorStartTorrent": "Could not start torrent: {detail}",
+  "@errorStartTorrent": {
+    "description": "Error toast when starting a torrent fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "torrent not found" }
+    }
+  },
+
+  "errorPauseTorrent": "Could not pause torrent: {detail}",
+  "@errorPauseTorrent": {
+    "description": "Error toast when pausing a torrent fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "torrent not found" }
+    }
+  },
+
+  "errorOpenConfirmation": "Could not open confirmation: {detail}",
+  "@errorOpenConfirmation": {
+    "description": "Error toast when the remove confirmation dialog fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "dialog unavailable" }
+    }
+  },
+
+  "errorRemoveTorrent": "Could not remove torrent: {detail}",
+  "@errorRemoveTorrent": {
+    "description": "Error toast when removing a torrent fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "torrent not found" }
+    }
+  },
+
+  "errorNoMagnetStored": "No magnet link is stored for this torrent.",
+  "@errorNoMagnetStored": {
+    "description": "Warning toast when copying a magnet link that is not stored."
+  },
+
+  "errorRevealInFileManager": "Could not show in file manager: {detail}",
+  "@errorRevealInFileManager": {
+    "description": "Error toast when revealing a torrent in the file manager fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "path not found" }
+    }
+  },
+
+  "errorOpenFolder": "Could not open folder: {detail}",
+  "@errorOpenFolder": {
+    "description": "Error toast when opening a download folder fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "path not found" }
+    }
+  },
+
+  "errorPauseFile": "Could not pause file: {detail}",
+  "@errorPauseFile": {
+    "description": "Error toast when pausing one file fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "file not found" }
+    }
+  },
+
+  "errorStartFile": "Could not start file: {detail}",
+  "@errorStartFile": {
+    "description": "Error toast when starting one file fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "file not found" }
+    }
+  },
+
+  "errorOpenReleases": "Could not open releases page: {detail}",
+  "@errorOpenReleases": {
+    "description": "Error toast when opening the releases page fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "no browser available" }
+    }
+  },
+
+  "errorOpenDataFolder": "Could not open data folder: {detail}",
+  "@errorOpenDataFolder": {
+    "description": "Error toast when opening the app data folder fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "path not found" }
+    }
+  },
+
+  "errorSaveTourProgress": "Could not save tour progress: {detail}",
+  "@errorSaveTourProgress": {
+    "description": "Error toast when saving the tour state fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "disk full" }
+    }
+  },
+
+  "errorMaxConcurrentWhole": "Maximum concurrent downloads must be a whole number.",
+  "@errorMaxConcurrentWhole": {
+    "description": "Validation toast when the concurrent downloads input is not a number."
+  },
+
+  "errorIncomingPortWhole": "Incoming port must be a whole number.",
+  "@errorIncomingPortWhole": {
+    "description": "Validation toast when the incoming port input is not a number."
+  },
+
+  "errorDownloadFolderEmpty": "Download folder must not be empty.",
+  "@errorDownloadFolderEmpty": {
+    "description": "Validation toast when the download folder input is empty."
+  },
+
+  "errorNonNegativeNumber": "{field} must be 0 or a positive whole number",
+  "@errorNonNegativeNumber": {
+    "description": "Validation toast when a rate limit input is not a non-negative whole number.",
+    "placeholders": {
+      "field": { "type": "String", "example": "Download limit" }
+    }
+  },
+
+  "updatesUnavailable": "Updates are not available in this build.",
+  "@updatesUnavailable": {
+    "description": "Warning toast when the build does not support updates."
+  },
+
+  "updateChecking": "Checking for updates…",
+  "@updateChecking": {
+    "description": "Loading toast while checking for an update."
+  },
+
+  "updateCheckFailedTitle": "Update check failed",
+  "@updateCheckFailedTitle": {
+    "description": "Title of the error toast when an update check fails."
+  },
+
+  "updateUpToDate": "You are up to date.",
+  "@updateUpToDate": {
+    "description": "Success toast when no update is available."
+  },
+
+  "updateAvailableTitle": "Version {version} is available.",
+  "@updateAvailableTitle": {
+    "description": "Title of the info toast when an update is available.",
+    "placeholders": {
+      "version": { "type": "String", "example": "1.2.0" }
+    }
+  },
+
+  "updateAvailableDescription": "Open Settings to install it.",
+  "@updateAvailableDescription": {
+    "description": "Description of the info toast when an update is available."
+  },
+
+  "updateDownloading": "Downloading update…",
+  "@updateDownloading": {
+    "description": "Loading toast while downloading an update."
+  },
+
+  "updateFailedTitle": "Update failed",
+  "@updateFailedTitle": {
+    "description": "Title of the error toast when installing an update fails."
+  },
+
+  "updateInstalled": "Update installed. Restarting…",
+  "@updateInstalled": {
+    "description": "Success toast after installing an update."
+  },
+
+  "tourTitleAddDownload": "Add a download",
+  "@tourTitleAddDownload": {
+    "description": "Title of the first spotlight tour step."
+  },
+
+  "tourDescAddDownload": "Paste a magnet link here to start a download.",
+  "@tourDescAddDownload": {
+    "description": "Description of the first spotlight tour step."
+  },
+
+  "tourTitleOpenTorrent": "Open a .torrent file",
+  "@tourTitleOpenTorrent": {
+    "description": "Title of the second spotlight tour step."
+  },
+
+  "tourDescOpenTorrent": "Use this to add a .torrent file from your computer.",
+  "@tourDescOpenTorrent": {
+    "description": "Description of the second spotlight tour step."
+  },
+
+  "tourTitleFind": "Find a torrent",
+  "@tourTitleFind": {
+    "description": "Title of the third spotlight tour step."
+  },
+
+  "tourDescFind": "Search by name or info hash to find a download fast.",
+  "@tourDescFind": {
+    "description": "Description of the third spotlight tour step."
+  },
+
+  "tourTitleCustomize": "Make it yours",
+  "@tourTitleCustomize": {
+    "description": "Title of the fourth spotlight tour step."
+  },
+
+  "tourDescCustomize": "Set the download folder, limits and theme in Settings.",
+  "@tourDescCustomize": {
+    "description": "Description of the fourth spotlight tour step."
+  },
+
+  "tourStepCount": "{step} of {total}",
+  "@tourStepCount": {
+    "description": "Position of the current spotlight tour step and the total number of steps.",
+    "placeholders": {
+      "step": { "type": "int", "example": "1" },
+      "total": { "type": "int", "example": "4" }
+    }
+  },
+
+  "tourSkip": "Skip",
+  "@tourSkip": {
+    "description": "Button that skips the spotlight tour."
+  },
+
+  "tourNext": "Next",
+  "@tourNext": {
+    "description": "Button that goes to the next spotlight tour step."
+  },
+
+  "tourDone": "Done",
+  "@tourDone": {
+    "description": "Button that closes the spotlight tour on its last step."
+  },
+
+  "chooseDownloadFolderTitle": "Choose download folder",
+  "@chooseDownloadFolderTitle": {
+    "description": "Title of the native folder picker."
+  },
+
+  "chooseTorrentFileTitle": "Choose a .torrent file",
+  "@chooseTorrentFileTitle": {
+    "description": "Title of the native .torrent file picker."
+  },
+
+  "bitTorrentFilesFilter": "BitTorrent files",
+  "@bitTorrentFilesFilter": {
+    "description": "Name of the .torrent file filter in the native file picker."
+  },
+
+  "removeTorrentDialogTitle": "Remove torrent?",
+  "@removeTorrentDialogTitle": {
+    "description": "Title of the native remove torrent confirmation dialog."
+  },
+
+  "removeTorrentDialogMessage": "Remove {name} from Intunja?",
+  "@removeTorrentDialogMessage": {
+    "description": "Message of the native remove torrent confirmation dialog.",
+    "placeholders": {
+      "name": { "type": "String", "example": "Ubuntu ISO" }
+    }
+  },
+
+  "removeTorrentDialogDetail": "The torrent leaves the list. Downloaded files stay on disk unless you choose to delete them.",
+  "@removeTorrentDialogDetail": {
+    "description": "Detail text of the native remove torrent confirmation dialog."
+  },
+
+  "removeTorrentDialogCheckbox": "Also delete downloaded files",
+  "@removeTorrentDialogCheckbox": {
+    "description": "Checkbox label in the native remove torrent confirmation dialog."
+  },
+
+  "errorNoUpdateAvailable": "no update available",
+  "@errorNoUpdateAvailable": {
+    "description": "Error returned when installing an update before any update was found."
+  },
+
+  "startupErrorTitle": "Intunja could not start",
+  "@startupErrorTitle": {
+    "description": "Title of the startup error dialog."
+  },
+
+  "errorUserDataDir": "Could not find the user data directory: {detail}",
+  "@errorUserDataDir": {
+    "description": "Startup error when the user data directory cannot be resolved.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "path not available" }
+    }
+  },
+
+  "menuFile": "File",
+  "@menuFile": {
+    "description": "Top-level application menu label."
+  },
+
+  "menuAddMagnet": "Add Magnet…",
+  "@menuAddMagnet": {
+    "description": "Application menu and tray menu item that opens the add magnet dialog."
+  },
+
+  "menuAddTorrentFile": "Add .torrent File…",
+  "@menuAddTorrentFile": {
+    "description": "Application menu and tray menu item that opens a .torrent file picker."
+  },
+
+  "menuSettings": "Settings…",
+  "@menuSettings": {
+    "description": "Tray menu item that opens the settings dialog."
+  },
+
+  "trayShow": "Show Intunja",
+  "@trayShow": {
+    "description": "Tray menu item that shows the main window."
+  },
+
+  "trayQuit": "Quit Intunja",
+  "@trayQuit": {
+    "description": "Tray menu item that quits the application."
+  },
+
+  "torrentAlreadyInList": "this torrent is already in the list",
+  "@torrentAlreadyInList": {
+    "description": "Error when adding a torrent that is already in the list."
+  },
+
+  "downloadLimitReached": "download limit reached: pause another torrent first",
+  "@downloadLimitReached": {
+    "description": "Error when starting a torrent while the concurrent download limit is reached."
+  },
+
+  "invalidTorrentSource": "invalid torrent source",
+  "@invalidTorrentSource": {
+    "description": "Base error when a magnet link or .torrent file is invalid."
+  },
+
+  "invalidTorrentSourceDetail": "invalid torrent source: {detail}",
+  "@invalidTorrentSourceDetail": {
+    "description": "Error when a magnet link or .torrent file is invalid, with technical detail.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "no info hash" }
+    }
+  },
+
+  "invalidTorrentSourceNoInfoHash": "invalid torrent source: magnet link has no info hash",
+  "@invalidTorrentSourceNoInfoHash": {
+    "description": "Error when a magnet link has no info hash."
+  },
+
+  "invalidTorrentSourceNoFile": "invalid torrent source: no torrent file selected",
+  "@invalidTorrentSourceNoFile": {
+    "description": "Error when a .torrent file path is empty."
+  },
+
+  "torrentNotFound": "torrent not found",
+  "@torrentNotFound": {
+    "description": "Error when a torrent info hash is not in the manager."
+  },
+
+  "downloadsManagerClosed": "downloads manager is closed",
+  "@downloadsManagerClosed": {
+    "description": "Error when an action is attempted after the downloads manager closed."
+  },
+
+  "errorDownloadsConfigRequired": "downloads: settings path, database path and torrent directory are required",
+  "@errorDownloadsConfigRequired": {
+    "description": "Startup error when the downloads manager configuration is incomplete."
+  },
+
+  "errorCreateDataDirectory": "create data directory: {detail}",
+  "@errorCreateDataDirectory": {
+    "description": "Startup error when the data directory cannot be created.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "permission denied" }
+    }
+  },
+
+  "errorOpenTorrentDatabase": "open torrent database: {detail}",
+  "@errorOpenTorrentDatabase": {
+    "description": "Startup error when the torrent database cannot be opened.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "database is locked" }
+    }
+  },
+
+  "errorCreateDownloadDirectory": "create download directory: {detail}",
+  "@errorCreateDownloadDirectory": {
+    "description": "Error when the download directory cannot be created.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "permission denied" }
+    }
+  },
+
+  "errorConfigureTorrentEngine": "configure torrent engine: {detail}",
+  "@errorConfigureTorrentEngine": {
+    "description": "Error when the torrent engine cannot be configured.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "invalid port" }
+    }
+  },
+
+  "errorSaveSettings": "save settings: {detail}",
+  "@errorSaveSettings": {
+    "description": "Error when saving settings from the downloads manager fails.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "disk full" }
+    }
+  },
+
+  "errorAddMagnet": "add magnet: {detail}",
+  "@errorAddMagnet": {
+    "description": "Error when the torrent engine rejects a magnet link.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "invalid metadata" }
+    }
+  },
+
+  "errorAddTorrentFile": "add torrent file: {detail}",
+  "@errorAddTorrentFile": {
+    "description": "Error when the torrent engine rejects a .torrent file.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "invalid metadata" }
+    }
+  },
+
+  "settingsDownloadDirEmpty": "download directory must not be empty",
+  "@settingsDownloadDirEmpty": {
+    "description": "Settings validation error when the download directory is empty."
+  },
+
+  "settingsDownloadDirInvalidChar": "download directory contains an invalid character",
+  "@settingsDownloadDirInvalidChar": {
+    "description": "Settings validation error when the download directory has a NUL character."
+  },
+
+  "settingsMaxConcurrentRange": "maximum concurrent downloads must be between 1 and 50",
+  "@settingsMaxConcurrentRange": {
+    "description": "Settings validation error when the concurrent download limit is out of range."
+  },
+
+  "settingsRateLimitsNegative": "rate limits must not be negative",
+  "@settingsRateLimitsNegative": {
+    "description": "Settings validation error when a rate limit is negative."
+  },
+
+  "settingsIncomingPortRange": "incoming port must be between 1 and 65535",
+  "@settingsIncomingPortRange": {
+    "description": "Settings validation error when the incoming port is out of range."
+  },
+
+  "settingsUnknownTheme": "unknown theme {theme}",
+  "@settingsUnknownTheme": {
+    "description": "Settings validation error for an unsupported theme value.",
+    "placeholders": {
+      "theme": { "type": "String", "example": "\"blue\"" }
+    }
+  },
+
+  "errorReadSettings": "read settings: {detail}",
+  "@errorReadSettings": {
+    "description": "Error when the settings file cannot be read.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "permission denied" }
+    }
+  },
+
+  "errorCreateSettingsDirectory": "create settings directory: {detail}",
+  "@errorCreateSettingsDirectory": {
+    "description": "Error when the settings directory cannot be created.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "permission denied" }
+    }
+  },
+
+  "errorWriteSettings": "write settings: {detail}",
+  "@errorWriteSettings": {
+    "description": "Error when the settings file cannot be written.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "disk full" }
+    }
+  },
+
+  "errorSyncSettings": "sync settings: {detail}",
+  "@errorSyncSettings": {
+    "description": "Error when the settings file cannot be synced to disk.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "input/output error" }
+    }
+  },
+
+  "errorCloseSettings": "close settings: {detail}",
+  "@errorCloseSettings": {
+    "description": "Error when the temporary settings file cannot be closed.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "input/output error" }
+    }
+  },
+
+  "errorReplaceSettings": "replace settings: {detail}",
+  "@errorReplaceSettings": {
+    "description": "Error when the settings file cannot be replaced atomically.",
+    "placeholders": {
+      "detail": { "type": "String", "example": "permission denied" }
+    }
+  }
+}

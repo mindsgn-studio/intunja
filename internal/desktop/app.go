@@ -3,7 +3,6 @@
 package desktop
 
 import (
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -16,12 +15,13 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/mindsgn-studio/intunja/internal/downloads"
+	"github.com/mindsgn-studio/intunja/locales"
 )
 
 // Run starts the desktop application. It returns when the app quits.
 func Run(version string) error {
 	app := mygo.App
-	app.SetName("Intunja")
+	app.SetName(locales.AppName())
 	app.SetVersion(version)
 
 	if !app.RequestSingleInstanceLock() {
@@ -123,11 +123,30 @@ func Run(version string) error {
 	app.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		quitting.Store(true)
 	})
+	app.OnLocaleChanged(func(string) {
+		if w := currentWindow(&stateMu, &win); w != nil && !w.IsDestroyed() {
+			w.SetTitle(locales.AppName())
+		}
+		uiMu.Lock()
+		d := desktop
+		uiMu.Unlock()
+		if d == nil {
+			return
+		}
+		setupAppMenu(&stateMu, &win, d, app)
+		stateMu.Lock()
+		t := tray
+		stateMu.Unlock()
+		if t != nil {
+			t.SetMenu(setupTrayMenu(&stateMu, &win, d, app))
+			t.SetToolTip(locales.AppName())
+		}
+	})
 
 	app.WhenReady(func() {
 		dataDir, err := app.Path(mygo.PathUserData)
 		if err != nil || dataDir == "" {
-			mygo.Dialog.Error("Intunja could not start", "Could not find the user data directory: "+errString(err))
+			mygo.Dialog.Error(locales.StartupErrorTitle(), locales.ErrorUserDataDir(errString(err)))
 			app.Quit()
 			return
 		}
@@ -155,7 +174,7 @@ func Run(version string) error {
 		})
 		if err != nil {
 			log.Printf("startup failed: %v", err)
-			mygo.Dialog.Error("Intunja could not start", err.Error())
+			mygo.Dialog.Error(locales.StartupErrorTitle(), err.Error())
 			app.Quit()
 			return
 		}
@@ -174,7 +193,7 @@ func Run(version string) error {
 		s := mgr.Settings()
 		startHidden := s.StartMinimized || app.WasOpenedAtLogin()
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title:           "Intunja",
+			Title:           locales.AppName(),
 			Width:           1120,
 			Height:          740,
 			MinWidth:        840,
@@ -216,7 +235,7 @@ func Run(version string) error {
 		if t, err := mygo.NewTray(mygo.TrayOptions{
 			ID:      "main",
 			Icon:    loadTrayIcon(app),
-			ToolTip: "Intunja",
+			ToolTip: locales.AppName(),
 			Menu:    setupTrayMenu(&stateMu, &win, d, app),
 		}); err != nil {
 			log.Printf("tray unavailable: %v", err)
@@ -252,7 +271,7 @@ func Run(version string) error {
 						tt := tray
 						stateMu.Unlock()
 						if tt != nil {
-							tt.SetToolTip(fmt.Sprintf("Intunja — %d active, ↓ %s, ↑ %s", active, formatRate(down), formatRate(up)))
+							tt.SetToolTip(locales.TrayTooltip(active, formatRate(down), formatRate(up)))
 						}
 					})
 				}
@@ -292,7 +311,7 @@ func currentWindow(mu *sync.Mutex, win **mygo.Window) *mygo.Window {
 
 func errString(err error) string {
 	if err == nil {
-		return "unknown error"
+		return locales.UnknownError()
 	}
 	return err.Error()
 }
@@ -334,11 +353,11 @@ func setupAppMenu(mu *sync.Mutex, win **mygo.Window, d *Desktop, app *mygo.Appli
 	}
 	app.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
-		{Label: "File", Submenu: []*mygo.MenuItem{
-			{Label: "Add Magnet…", Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) {
+		{Label: locales.MenuFile(), Submenu: []*mygo.MenuItem{
+			{Label: locales.MenuAddMagnet(), Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) {
 				withWin(func(w *mygo.Window) { d.openAddDialog() })
 			}},
-			{Label: "Add .torrent File…", Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) {
+			{Label: locales.MenuAddTorrentFile(), Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) {
 				withWin(func(w *mygo.Window) { d.addTorrentFile() })
 			}},
 			mygo.Separator(),
@@ -360,27 +379,27 @@ func setupTrayMenu(mu *sync.Mutex, win **mygo.Window, d *Desktop, app *mygo.Appl
 		}
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "Show Intunja", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
+		{Label: locales.TrayShow(), Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
 		mygo.Separator(),
-		{Label: "Add Magnet…", Click: func(*mygo.MenuItem, *mygo.Window) {
+		{Label: locales.MenuAddMagnet(), Click: func(*mygo.MenuItem, *mygo.Window) {
 			show()
 			if w := currentWindow(mu, win); w != nil {
 				w.Update(func() { d.openAddDialog() })
 			}
 		}},
-		{Label: "Add .torrent File…", Click: func(*mygo.MenuItem, *mygo.Window) {
+		{Label: locales.MenuAddTorrentFile(), Click: func(*mygo.MenuItem, *mygo.Window) {
 			show()
 			if w := currentWindow(mu, win); w != nil {
 				w.Update(func() { d.addTorrentFile() })
 			}
 		}},
-		{Label: "Settings…", Click: func(*mygo.MenuItem, *mygo.Window) {
+		{Label: locales.MenuSettings(), Click: func(*mygo.MenuItem, *mygo.Window) {
 			show()
 			if w := currentWindow(mu, win); w != nil {
 				w.Update(func() { d.openSettings() })
 			}
 		}},
 		mygo.Separator(),
-		{Label: "Quit Intunja", Click: func(*mygo.MenuItem, *mygo.Window) { app.Quit() }},
+		{Label: locales.TrayQuit(), Click: func(*mygo.MenuItem, *mygo.Window) { app.Quit() }},
 	})
 }

@@ -5,8 +5,6 @@
 package downloads
 
 import (
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,18 +16,57 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/mindsgn-studio/intunja/core/engine"
 	"github.com/mindsgn-studio/intunja/internal/settings"
+	"github.com/mindsgn-studio/intunja/locales"
 )
+
+// localizedError says its message in the app's current language.
+type localizedError struct{ msg func() string }
+
+func (e *localizedError) Error() string { return e.msg() }
+
+// invalidSourceError keeps ErrInvalid as the sentinel and adds detail.
+type invalidSourceError struct{ msg func() string }
+
+func (e invalidSourceError) Error() string { return e.msg() }
+func (e invalidSourceError) Unwrap() error { return ErrInvalid }
+
+// wrappedError keeps err in the chain while translating its context.
+type wrappedError struct {
+	format func(string) string
+	err    error
+}
+
+func (e wrappedError) Error() string { return e.format(e.err.Error()) }
+func (e wrappedError) Unwrap() error { return e.err }
+
+func wrapError(format func(string) string, err error) error {
+	return wrappedError{format: format, err: err}
+}
 
 var (
 	// ErrDuplicate means a torrent with the same info hash is already added.
-	ErrDuplicate = errors.New("this torrent is already in the list")
+	ErrDuplicate error = &localizedError{msg: locales.TorrentAlreadyInList}
 	// ErrQueueFull means the concurrent download limit is reached.
-	ErrQueueFull = errors.New("download limit reached: pause another torrent first")
+	ErrQueueFull error = &localizedError{msg: locales.DownloadLimitReached}
 	// ErrInvalid means the magnet link or torrent file is not valid.
-	ErrInvalid = errors.New("invalid torrent source")
+	ErrInvalid error = &localizedError{msg: locales.InvalidTorrentSource}
 	// ErrNotFound means no torrent has this info hash.
-	ErrNotFound = errors.New("torrent not found")
+	ErrNotFound error = &localizedError{msg: locales.TorrentNotFound}
+
+	errManagerClosed = &localizedError{msg: locales.DownloadsManagerClosed}
 )
+
+func invalidSourceDetail(detail string) error {
+	return invalidSourceError{msg: func() string { return locales.InvalidTorrentSourceDetail(detail) }}
+}
+
+func invalidSourceNoInfoHash() error {
+	return invalidSourceError{msg: locales.InvalidTorrentSourceNoInfoHash}
+}
+
+func invalidSourceNoFile() error {
+	return invalidSourceError{msg: locales.InvalidTorrentSourceNoFile}
+}
 
 // Status values shown in the UI.
 const (
@@ -112,7 +149,7 @@ type Config struct {
 // torrents and reconciles the queue.
 func New(cfg Config) (*Manager, error) {
 	if cfg.SettingsPath == "" || cfg.DBPath == "" || cfg.TorrentDir == "" {
-		return nil, errors.New("downloads: settings path, database path and torrent directory are required")
+		return nil, &localizedError{msg: locales.ErrorDownloadsConfigRequired}
 	}
 	store, err := settings.Load(cfg.SettingsPath, cfg.DownloadDir)
 	if err != nil {
@@ -135,12 +172,12 @@ func New(cfg Config) (*Manager, error) {
 		return nil, err
 	}
 	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0o755); err != nil {
-		return nil, fmt.Errorf("create data directory: %w", err)
+		return nil, wrapError(locales.ErrorCreateDataDirectory, err)
 	}
 	pers, err := engine.NewPersister(cfg.DBPath)
 	if err != nil {
 		eng.Close()
-		return nil, fmt.Errorf("open torrent database: %w", err)
+		return nil, wrapError(locales.ErrorOpenTorrentDatabase, err)
 	}
 	m.pers = pers
 	eng.AttachPersister(pers)
@@ -174,7 +211,7 @@ func engineConfig(s settings.Settings, torrentDir string) engine.Config {
 
 func (m *Manager) applyEngineConfig(s settings.Settings) error {
 	if err := os.MkdirAll(s.DownloadDir, 0o755); err != nil {
-		return fmt.Errorf("create download directory: %w", err)
+		return wrapError(locales.ErrorCreateDownloadDirectory, err)
 	}
 	cfg := engineConfig(s, m.torrentDir)
 	if m.loopback {
@@ -185,7 +222,7 @@ func (m *Manager) applyEngineConfig(s settings.Settings) error {
 		cfg.LoopbackOnly = true
 	}
 	if err := m.eng.Configure(cfg); err != nil {
-		return fmt.Errorf("configure torrent engine: %w", err)
+		return wrapError(locales.ErrorConfigureTorrentEngine, err)
 	}
 	return nil
 }
@@ -207,7 +244,7 @@ func (m *Manager) ApplySettings(next settings.Settings) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return errors.New("downloads manager is closed")
+		return errManagerClosed
 	}
 	if err := m.applyEngineConfig(next); err != nil {
 		return err
@@ -216,7 +253,7 @@ func (m *Manager) ApplySettings(next settings.Settings) error {
 		m.eng.RehydrateFromPersister()
 	}
 	if err := m.store.Set(next); err != nil {
-		return fmt.Errorf("save settings: %w", err)
+		return wrapError(locales.ErrorSaveSettings, err)
 	}
 	m.reconcileLocked()
 	return nil
@@ -252,28 +289,28 @@ func (m *Manager) IsClosed() bool {
 func (m *Manager) AddMagnet(rawURI, destination string) (Row, error) {
 	cleanURI, _, err := engine.SanitizeMagnet(rawURI)
 	if err != nil {
-		return Row{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return Row{}, invalidSourceDetail(err.Error())
 	}
 	spec, err := torrent.TorrentSpecFromMagnetUri(cleanURI)
 	if err != nil {
-		return Row{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return Row{}, invalidSourceDetail(err.Error())
 	}
 	ih := spec.InfoHash.HexString()
 	if ih == "" {
-		return Row{}, fmt.Errorf("%w: magnet link has no info hash", ErrInvalid)
+		return Row{}, invalidSourceNoInfoHash()
 	}
 	destination = strings.TrimSpace(destination)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return Row{}, errors.New("downloads manager is closed")
+		return Row{}, errManagerClosed
 	}
 	if m.hasTorrentLocked(ih) {
 		return Row{}, ErrDuplicate
 	}
 	if err := m.eng.NewMagnetAt(rawURI, destination); err != nil {
-		return Row{}, fmt.Errorf("add magnet: %w", err)
+		return Row{}, wrapError(locales.ErrorAddMagnet, err)
 	}
 	m.admitNewLocked(ih)
 	return m.rowLocked(ih, m.eng.GetTorrents(), m.persistedInfoLocked())
@@ -283,24 +320,24 @@ func (m *Manager) AddMagnet(rawURI, destination string) (Row, error) {
 func (m *Manager) AddTorrentFile(path, destination string) (Row, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return Row{}, fmt.Errorf("%w: no torrent file selected", ErrInvalid)
+		return Row{}, invalidSourceNoFile()
 	}
 	mi, err := metainfo.LoadFromFile(path)
 	if err != nil {
-		return Row{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return Row{}, invalidSourceDetail(err.Error())
 	}
 	ih := mi.HashInfoBytes().HexString()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return Row{}, errors.New("downloads manager is closed")
+		return Row{}, errManagerClosed
 	}
 	if m.hasTorrentLocked(ih) {
 		return Row{}, ErrDuplicate
 	}
 	if err := m.eng.NewTorrentFileAt(path, strings.TrimSpace(destination)); err != nil {
-		return Row{}, fmt.Errorf("add torrent file: %w", err)
+		return Row{}, wrapError(locales.ErrorAddTorrentFile, err)
 	}
 	m.admitNewLocked(ih)
 	return m.rowLocked(ih, m.eng.GetTorrents(), m.persistedInfoLocked())
@@ -406,7 +443,7 @@ func (m *Manager) Start(ih string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return errors.New("downloads manager is closed")
+		return errManagerClosed
 	}
 	ts := m.eng.GetTorrents()
 	t, ok := ts[ih]
@@ -438,7 +475,7 @@ func (m *Manager) Stop(ih string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return errors.New("downloads manager is closed")
+		return errManagerClosed
 	}
 	if _, ok := m.eng.GetTorrents()[ih]; !ok {
 		return ErrNotFound
@@ -455,7 +492,7 @@ func (m *Manager) Delete(ih string, deleteFiles bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return errors.New("downloads manager is closed")
+		return errManagerClosed
 	}
 	ts := m.eng.GetTorrents()
 	t, ok := ts[ih]
@@ -509,7 +546,7 @@ func (m *Manager) StartFile(ih, path string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return errors.New("downloads manager is closed")
+		return errManagerClosed
 	}
 	return m.eng.StartFile(ih, path)
 }
@@ -519,7 +556,7 @@ func (m *Manager) StopFile(ih, path string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return errors.New("downloads manager is closed")
+		return errManagerClosed
 	}
 	return m.eng.StopFile(ih, path)
 }

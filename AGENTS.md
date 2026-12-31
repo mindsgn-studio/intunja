@@ -30,10 +30,28 @@ Do these steps in order:
    directories).
 5. Implement the feature.
 6. Run the tests until they pass.
-7. Commit with a clear message, then push the branch.
+7. Bump the version in `mygo.json` as described under Versioning.
+8. Commit with a clear message, then push the branch.
 
 Never skip or weaken tests to make them pass. Never depend on the internet,
 public trackers or real user data in tests.
+
+## Versioning (required for every fix and feature)
+
+Update `mygo.json` `version` for every fix or feature before committing. Use
+Semantic Versioning (`MAJOR.MINOR.PATCH`):
+
+- Fix, correction or internal maintenance: increment `PATCH` (`1.0.0` →
+  `1.0.1`).
+- New feature or user-visible capability: increment `MINOR` and reset `PATCH`
+  to zero (`1.0.1` → `1.1.0`).
+- Breaking change: increment `MAJOR` and reset `MINOR` and `PATCH` to zero
+  (`1.1.0` → `2.0.0`).
+
+Do not edit `cmd/desktop/main.go` version (`dev`); MyGo supplies the packaged
+version from `mygo.json` or the release tag. Release tags must be
+`desktop-vX.Y.Z` and match `mygo.json` `version` exactly. Include the version
+bump in the same commit as the change.
 
 ## Go best practices
 

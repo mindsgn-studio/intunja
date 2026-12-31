@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/egoist/mygo"
+	"github.com/mindsgn-studio/intunja/locales"
 )
 
 // Platform isolates the OS-facing actions used by the UI and app shell so
@@ -48,7 +49,7 @@ func (p nativePlatform) PickDirectory() (string, error) {
 	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:    parent,
-		Title:     "Choose download folder",
+		Title:     locales.ChooseDownloadFolderTitle(),
 		Directory: true,
 	})
 	if err != nil || len(paths) == 0 {
@@ -64,8 +65,8 @@ func (p nativePlatform) PickTorrentFile() (string, error) {
 	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:  parent,
-		Title:   "Choose a .torrent file",
-		Filters: []mygo.FileFilter{{Name: "BitTorrent files", Extensions: []string{"torrent"}}},
+		Title:   locales.ChooseTorrentFileTitle(),
+		Filters: []mygo.FileFilter{{Name: locales.BitTorrentFilesFilter(), Extensions: []string{"torrent"}}},
 	})
 	if err != nil || len(paths) == 0 {
 		return "", err
@@ -81,14 +82,14 @@ func (p nativePlatform) ConfirmRemove(name string) (bool, bool, error) {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:             parent,
 		Type:               mygo.MessageWarning,
-		Title:              "Remove torrent?",
-		Message:            "Remove " + name + " from Intunja?",
-		Detail:             "The torrent leaves the list. Downloaded files stay on disk unless you choose to delete them.",
-		Buttons:            []string{"Cancel", "Remove"},
+		Title:              locales.RemoveTorrentDialogTitle(),
+		Message:            locales.RemoveTorrentDialogMessage(name),
+		Detail:             locales.RemoveTorrentDialogDetail(),
+		Buttons:            []string{locales.Cancel(), locales.Remove()},
 		DefaultButton:      0,
 		CancelButton:       0,
 		DestructiveButtons: []int{1},
-		CheckboxLabel:      "Also delete downloaded files",
+		CheckboxLabel:      locales.RemoveTorrentDialogCheckbox(),
 	})
 	if err != nil {
 		return false, false, err
@@ -134,7 +135,7 @@ func (u *nativeUpdates) Check(ctx context.Context) (*UpdateInfo, error) {
 
 func (u *nativeUpdates) Install(ctx context.Context, progress func(downloaded, total int64)) error {
 	if u.found == nil {
-		return errors.New("no update available")
+		return errors.New(locales.ErrorNoUpdateAvailable())
 	}
 	return u.found.Install(ctx, progress)
 }

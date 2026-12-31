@@ -1,12 +1,12 @@
 package desktop
 
 import (
-	"fmt"
 	"log"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/mindsgn-studio/intunja/locales"
 )
 
 // The spotlight tour shows first-time users the main controls. It dims the
@@ -25,31 +25,31 @@ const (
 )
 
 type tourStep struct {
-	title  string
-	desc   string
+	title  func() string
+	desc   func() string
 	anchor func(*Desktop) ui.Element
 }
 
 // tourSteps are shown in order. Each anchor is a control in the main view.
 var tourSteps = []tourStep{
 	{
-		title:  "Add a download",
-		desc:   "Paste a magnet link here to start a download.",
+		title:  locales.TourTitleAddDownload,
+		desc:   locales.TourDescAddDownload,
 		anchor: func(a *Desktop) ui.Element { return a.tourAdd },
 	},
 	{
-		title:  "Open a .torrent file",
-		desc:   "Use this to add a .torrent file from your computer.",
+		title:  locales.TourTitleOpenTorrent,
+		desc:   locales.TourDescOpenTorrent,
 		anchor: func(a *Desktop) ui.Element { return a.tourTorrent },
 	},
 	{
-		title:  "Find a torrent",
-		desc:   "Search by name or info hash to find a download fast.",
+		title:  locales.TourTitleFind,
+		desc:   locales.TourDescFind,
 		anchor: func(a *Desktop) ui.Element { return a.tourSearch },
 	},
 	{
-		title:  "Make it yours",
-		desc:   "Set the download folder, limits and theme in Settings.",
+		title:  locales.TourTitleCustomize,
+		desc:   locales.TourDescCustomize,
 		anchor: func(a *Desktop) ui.Element { return a.tourSettings },
 	},
 }
@@ -137,18 +137,18 @@ func (a *Desktop) tourOverlay() {
 func (a *Desktop) tourCard(step int, x, y, nubX float32, below bool) {
 	def := tourSteps[step]
 	last := step == len(tourSteps)-1
-	nextLabel := "Next"
+	nextLabel := locales.TourNext()
 	if last {
-		nextLabel = "Done"
+		nextLabel = locales.TourDone()
 	}
 	ui.Column().Style(tourCardStyle, s.Left(x), s.Top(y)).
 		DrawOver(func(p *ui.Painter, r ui.Rect) {
 			tourNub(p, r, nubX, below)
 		}).
 		Children(func() {
-			ui.Text(fmt.Sprintf("%d of %d", step+1, len(tourSteps))).Style(tourStepLabelStyle)
-			ui.Text(def.title).Style(tourTitleStyle)
-			ui.Text(def.desc).Style(tourDescStyle)
+			ui.Text(locales.TourStepCount(step+1, len(tourSteps))).Style(tourStepLabelStyle)
+			ui.Text(def.title()).Style(tourTitleStyle)
+			ui.Text(def.desc()).Style(tourDescStyle)
 			ui.Row().Style(tourDotsStyle).Children(func() {
 				for i := range tourSteps {
 					w := float32(6)
@@ -162,7 +162,7 @@ func (a *Desktop) tourCard(step int, x, y, nubX float32, below bool) {
 			})
 			ui.Row().Style(tourActionsStyle).Children(func() {
 				if !last {
-					ui.Button("Skip").Style(tourSkipStyle).OnClick(a.skipTour)
+					ui.Button(locales.TourSkip()).Style(tourSkipStyle).OnClick(a.skipTour)
 				}
 				ui.PrimaryButton(nextLabel).Style(tourNextStyle).OnClick(a.nextTour)
 			})
@@ -335,6 +335,6 @@ func (a *Desktop) finishTour() {
 	cur.TourSeen = true
 	if err := a.mgr.ApplySettings(cur); err != nil {
 		log.Printf("save tour state: %v", err)
-		a.toast(toastError, "Could not save tour progress: "+err.Error())
+		a.toast(toastError, locales.ErrorSaveTourProgress(err.Error()))
 	}
 }

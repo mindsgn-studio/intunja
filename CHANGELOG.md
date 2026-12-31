@@ -2,6 +2,17 @@
 
 All notable changes to Intunja are documented here.
 
+## [1.1.0] - 2026-12-31
+
+### Added
+
+- MyGo i18n catalogs for the desktop app in `locales/en.json`, with generated
+  typed translation functions in `locales/catalog_gen.go` and all desktop UI,
+  dialog, notification and error text migrated to them.
+- First-run spotlight tour for the desktop UI.
+- `scripts/github-release.sh` to create the desktop Git tag and GitHub release
+  from the version in `mygo.json`.
+
 ## [1.0.0] - 2026-12-30
 
 ### Added — native desktop app
