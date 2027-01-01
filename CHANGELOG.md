@@ -2,6 +2,17 @@
 
 All notable changes to Intunja are documented here.
 
+## [1.1.10] - 2027-01-01
+
+### Fixed
+
+- Fixed update checks failing with 404 on macOS apps built as
+  `darwin/universal` (the local `scripts/build-release.sh` flavour): the
+  release workflow now builds `darwin/universal` in addition to
+  `darwin/arm64` and `darwin/amd64`, so every installed build flavour
+  finds its `update-<target>.json` manifest. The missing universal
+  manifest and assets were also uploaded to the published 1.1.8 release.
+
 ## [1.1.9] - 2027-01-01
 
 ### Fixed
