@@ -2,6 +2,14 @@
 
 All notable changes to Intunja are documented here.
 
+## [1.1.8] - 2027-01-01
+
+### Fixed
+
+- Backfilled the missing release notes for 1.1.2-1.1.6 in this file, and
+  added a check to `scripts/test.sh` that the current `mygo.json` version
+  always has a changelog section.
+
 ## [1.1.7] - 2027-01-01
 
 ### Added
@@ -10,6 +18,59 @@ All notable changes to Intunja are documented here.
   version for every fix or feature. Missing release notes previously made
   `mygo build -upload` fail after compiling, leaving empty draft releases
   (e.g. 1.1.6).
+
+## [1.1.6] - 2027-01-01
+
+### Fixed
+
+- Fixed stopped files downloading a piece when a torrent is started. The
+  engine no longer raises every piece's priority (`DownloadAll`) and then
+  lowers stopped files again; starting a torrent now drops stopped files
+  to no priority before scheduling the started ones, so a deselected file
+  stays at zero completed pieces.
+
+## [1.1.5] - 2027-01-01
+
+### Fixed
+
+- Fixed automated desktop releases failing to create the release tag in
+  CI (`Committer identity unknown`): the auto-release workflow now sets
+  the git committer identity before running `git tag`.
+
+## [1.1.4] - 2027-01-01
+
+### Fixed
+
+- Fixed automated desktop releases failing to dispatch the build workflow
+  (HTTP 403, `Resource not accessible by integration`): the auto-release
+  job now requests `actions: write` in addition to `contents: write`, and
+  pushes the release tag explicitly because a draft release does not
+  create the tag ref until published.
+
+## [1.1.3] - 2027-01-01
+
+### Added
+
+- Automated desktop releases on merge to main: when a merge bumps the
+  `mygo.json` version, the repository now creates the matching
+  `desktop-vX.Y.Z` tag and draft release and dispatches the existing
+  release workflow to build Windows, macOS and Linux and publish. Merges
+  without a version bump, or whose tag already exists, are skipped. The
+  decision logic lives in `scripts/release-decide.sh` and is covered by
+  `scripts/release-decide_test.sh`.
+
+## [1.1.2] - 2027-01-01
+
+### Changed
+
+- `scripts/build-release.sh` and `scripts/build.sh` now load the MyGo
+  updater signing key from `/etc/secrets/intunja.key/mygo-update.key` by
+  default (a directory or the key file itself; override with
+  `MYGO_UPDATER_KEY_FILE`). An exported `MYGO_UPDATER_PRIVATE_KEY` still
+  wins, and the legacy `.mygo-keys/mygo-update.key` remains as a fallback.
+- Rotated the updater signing public key in `mygo.json` to match the
+  `/etc` keypair, updated the Linux maintainer to Phumzile Studio, and
+  gitignored `.env`.
 
 ## [1.1.1] - 2027-01-01
 
