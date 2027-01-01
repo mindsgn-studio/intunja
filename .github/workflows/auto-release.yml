@@ -1,8 +1,8 @@
 name: Auto release (desktop)
 
 # On every push to main (each merge): if the mygo.json version changed and
-# desktop-v<version> does not exist yet, create the tag + draft release,
-# then dispatch release.yml on that tag to build and publish it.
+# desktop-v<version> does not exist yet, create the tag + published
+# release, then dispatch release.yml on that tag to build and attach assets.
 # Merges without a version bump, or whose tag already exists, are skipped.
 # Manual tagging (scripts/github-release.sh, git push desktop-v*) still works.
 
@@ -74,23 +74,28 @@ jobs:
           print(text[start.start(): start.end() + (nxt.start() if nxt else len(rest))].strip())
           PY
           test -s release-notes.md
-      - name: Create draft release
+      - name: Create release
         run: |
           if ! gh release view "$TAG" > /dev/null 2>&1; then
-            gh release create "$TAG" --target "${{ github.sha }}" --draft \
+            gh release create "$TAG" --target "${{ github.sha }}" \
               --title "Intunja Desktop $VERSION" --notes-file release-notes.md
           fi
-      # A draft release does not create the tag ref until it is published,
-      # so push the tag explicitly. A GITHUB_TOKEN tag push does not trigger
-      # release.yml by itself; dispatch it explicitly on the new tag (next step).
-      - name: Push the release tag
+      # Creating a published release normally creates the tag ref too; push
+      # it explicitly only if it is still missing. A GITHUB_TOKEN tag push
+      # does not trigger release.yml by itself; dispatch it explicitly on
+      # the new tag (next step).
+      - name: Push the release tag if missing
         run: |
           git config user.name "mindsgn"
           git config user.email "zookid@protonmail.com"
-          git tag -a "$TAG" -m "Release $TAG"
-          git push origin "$TAG"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
+            echo "tag $TAG already exists; nothing to push."
+          else
+            git tag -a "$TAG" -m "Release $TAG"
+            git push origin "$TAG"
+          fi
       - name: Dispatch Release workflow on the new tag
         run: gh workflow run release.yml --ref "$TAG"
       - name: Summarize
         run: |
-          echo "Tagged $TAG and dispatched release.yml. Desktop builds (Windows/macOS/Linux) will upload to the draft release and publish it." >> "$GITHUB_STEP_SUMMARY"
+          echo "Created public release $TAG and dispatched release.yml. Desktop builds (Windows/macOS/Linux) will upload assets to it." >> "$GITHUB_STEP_SUMMARY"

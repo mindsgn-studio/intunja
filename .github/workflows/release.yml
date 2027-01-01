@@ -180,13 +180,13 @@ jobs:
           print(text[start.start(): start.end() + (nxt.start() if nxt else len(rest))].strip())
           PY
           test -s release-notes.md
-      - name: Create the draft release
+      - name: Create the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+            gh release create "$GITHUB_REF_NAME" --verify-tag \
               --title "Intunja Desktop ${GITHUB_REF_NAME#desktop-v}" --notes-file release-notes.md
           fi
 
@@ -277,7 +277,7 @@ jobs:
               c.setdefault("windows", {})["certificate"] = os.environ["WINDOWS_CERTIFICATE_FILE"]
           json.dump(c, open(p, "w"), indent=2)
           PY
-      - name: Build and upload to the draft release
+      - name: Build and upload to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
@@ -297,8 +297,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
-      - name: Download draft release assets and write checksums
+      - name: Download release assets and write checksums
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

@@ -2,6 +2,17 @@
 
 All notable changes to Intunja are documented here.
 
+## [1.1.9] - 2027-01-01
+
+### Fixed
+
+- Desktop releases are now created published (public) instead of as
+  drafts, in both the automated workflow and `scripts/github-release.sh`
+  (which gained a `--draft` opt-out). Also fixed the release publish job
+  failing with `not a git repository`: it now sets `GH_REPO` explicitly
+  because it has no checkout for `gh` to infer the repository from, which
+  previously left completed builds stuck as unpublished drafts.
+
 ## [1.1.8] - 2027-01-01
 
 ### Fixed
