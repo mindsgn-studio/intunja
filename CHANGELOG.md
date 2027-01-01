@@ -2,6 +2,15 @@
 
 All notable changes to Intunja are documented here.
 
+## [1.1.7] - 2027-01-01
+
+### Added
+
+- `AGENTS.md` now requires a `CHANGELOG.md` section matching the bumped
+  version for every fix or feature. Missing release notes previously made
+  `mygo build -upload` fail after compiling, leaving empty draft releases
+  (e.g. 1.1.6).
+
 ## [1.1.1] - 2027-01-01
 
 ### Fixed

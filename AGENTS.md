@@ -29,17 +29,21 @@ Do these steps in order:
    `ui.NewTester`; for the engine/manager, use local loopback peers and temp
    directories).
 5. Implement the feature.
-6. Run the tests until they pass.
-7. Bump the version in `mygo.json` as described under Versioning.
-8. Commit with a clear message, then push the branch.
+6. Update `CHANGELOG.md`: add a `## [X.Y.Z] - YYYY-MM-DD` section for the
+   version this change will bump to, with `Added` and/or `Fixed` bullets
+   describing the change (see Versioning). Never bump the version without
+   this section — release builds fail at upload without release notes.
+7. Run the tests until they pass.
+8. Bump the version in `mygo.json` as described under Versioning.
+9. Commit with a clear message, then push the branch.
 
 Never skip or weaken tests to make them pass. Never depend on the internet,
 public trackers or real user data in tests.
 
 ## Versioning (required for every fix and feature)
 
-Update `mygo.json` `version` for every fix or feature before committing. Use
-Semantic Versioning (`MAJOR.MINOR.PATCH`):
+Update `mygo.json` `version` and `CHANGELOG.md` for every fix or feature
+before committing. Use Semantic Versioning (`MAJOR.MINOR.PATCH`):
 
 - Fix, correction or internal maintenance: increment `PATCH` (`1.0.0` →
   `1.0.1`).
@@ -47,6 +51,13 @@ Semantic Versioning (`MAJOR.MINOR.PATCH`):
   to zero (`1.0.1` → `1.1.0`).
 - Breaking change: increment `MAJOR` and reset `MINOR` and `PATCH` to zero
   (`1.1.0` → `2.0.0`).
+
+Every version bump must ship with a matching `CHANGELOG.md` section headed
+`## [X.Y.Z] - YYYY-MM-DD` (the new version, today's date) containing
+`Added` and/or `Fixed` bullets for the change, in the same commit as the
+bump. This is required, not optional: `mygo build -upload` fails the
+release (`CHANGELOG.md has no notes for X.Y.Z`) when the section is
+missing, leaving an empty draft release behind.
 
 Do not edit `cmd/desktop/main.go` version (`dev`); MyGo supplies the packaged
 version from `mygo.json` or the release tag. Release tags must be
