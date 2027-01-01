@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/mindsgn-studio/intunja/core/engine"
 )
@@ -67,6 +68,62 @@ func defaultConfig(paths userPaths) engine.Config {
 		IncomingPort:          50007,
 		TorrentStoreDirectory: paths.TorrentStoreDir,
 	}
+}
+
+// ensureDownloadDir creates dir when missing and verifies it is a
+// writable directory, so a deleted folder whose parent still exists is
+// recreated while an uncreatable or read-only one is reported.
+func ensureDownloadDir(dir string) error {
+	if strings.TrimSpace(dir) == "" {
+		return fmt.Errorf("download directory is empty")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	probe, err := os.CreateTemp(dir, ".intunja-write-test-*")
+	if err != nil {
+		return err
+	}
+	name := probe.Name()
+	if err := probe.Close(); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	return os.Remove(name)
+}
+
+// usableDownloadDir returns the first usable directory among preferred and
+// fallbacks, creating it when needed. Duplicates are tried only once.
+func usableDownloadDir(preferred string, fallbacks []string) (string, error) {
+	seen := map[string]bool{}
+	var lastErr error
+	for _, dir := range append([]string{preferred}, fallbacks...) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			continue
+		}
+		if key := filepath.Clean(dir); !seen[key] {
+			seen[key] = true
+		} else {
+			continue
+		}
+		if err := ensureDownloadDir(dir); err != nil {
+			lastErr = err
+			continue
+		}
+		return dir, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no download directory configured")
+	}
+	return "", lastErr
 }
 
 // loadConfig reads config from path, filling defaults for missing/empty

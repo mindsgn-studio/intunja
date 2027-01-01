@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -745,7 +746,26 @@ func Run(configPath string, version string) error {
 		return fmt.Errorf("migrate legacy database: %w", err)
 	}
 
-	for _, dir := range []string{config.DownloadDirectory, config.TorrentStoreDirectory, filepath.Dir(paths.DBPath)} {
+	// A saved download directory may no longer exist or be usable (the
+	// volume was unmounted, the folder was deleted, permissions changed).
+	// That must not stop the CLI from starting: fall back to the default
+	// download directory (the user's Downloads folder) and persist it.
+	downloadDir, err := usableDownloadDir(config.DownloadDirectory, []string{
+		paths.DownloadDirectory,
+		filepath.Join(filepath.Dir(paths.ConfigPath), "downloads"),
+	})
+	if err != nil {
+		return fmt.Errorf("create directory %s: %w", config.DownloadDirectory, err)
+	}
+	if downloadDir != config.DownloadDirectory {
+		log.Printf("download directory %q is unavailable; using %q instead", config.DownloadDirectory, downloadDir)
+		config.DownloadDirectory = downloadDir
+		if err := saveConfig(paths.ConfigPath, config); err != nil {
+			log.Printf("save fallback download directory: %v", err)
+		}
+	}
+
+	for _, dir := range []string{config.TorrentStoreDirectory, filepath.Dir(paths.DBPath)} {
 		if dir == "" {
 			continue
 		}

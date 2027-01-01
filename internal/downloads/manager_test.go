@@ -49,7 +49,12 @@ func newPaths(t *testing.T) paths {
 
 func writeTestSettings(t *testing.T, p paths, maxConcurrent int) {
 	t.Helper()
-	s := settings.Defaults(p.download)
+	writeTestSettingsWithDir(t, p, p.download, maxConcurrent)
+}
+
+func writeTestSettingsWithDir(t *testing.T, p paths, downloadDir string, maxConcurrent int) {
+	t.Helper()
+	s := settings.Defaults(downloadDir)
 	s.IncomingPort = freePort(t)
 	s.MaxConcurrent = maxConcurrent
 	s.EnableSeeding = true
@@ -439,5 +444,132 @@ func TestManagerAddTorrentFile(t *testing.T) {
 	rows := m2.Snapshot()
 	if len(rows) != 1 || rows[0].InfoHash != ih || !rows[0].Loaded || !rows[0].Started {
 		t.Fatalf("restored torrent file rows = %+v", rows)
+	}
+}
+
+// A persisted download directory that can no longer be used (deleted volume,
+// permission denied, replaced by a file, made read-only) must not stop the
+// app from starting: the manager falls back to the default download
+// directory (the user's Downloads/Intunja, passed as Config.DownloadDir)
+// and persists the fallback so the next launch starts cleanly too.
+func TestManagerFallsBackWhenDownloadDirUnusable(t *testing.T) {
+	cases := map[string]func(t *testing.T) string{
+		"parent is a file": func(t *testing.T) string {
+			// Hermetic stand-in for /Volumes/Torrents: MkdirAll fails
+			// with "not a directory" just as it fails with
+			// "permission denied" on an unmounted volume.
+			f := filepath.Join(t.TempDir(), "not-a-dir")
+			if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return filepath.Join(f, "Torrents")
+		},
+		"path is a file": func(t *testing.T) string {
+			f := filepath.Join(t.TempDir(), "downloads")
+			if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return f
+		},
+		"read-only directory": func(t *testing.T) string {
+			if os.Geteuid() == 0 {
+				t.Skip("root can write to a read-only directory")
+			}
+			d := t.TempDir()
+			if err := os.Chmod(d, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(d, 0o755) })
+			return d
+		},
+	}
+	for name, makeBadDir := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := newPaths(t)
+			writeTestSettingsWithDir(t, p, makeBadDir(t), 2)
+			m, err := New(Config{
+				SettingsPath: p.settings,
+				DBPath:       p.db,
+				TorrentDir:   p.torrents,
+				DownloadDir:  p.download,
+				LoopbackOnly: true,
+			})
+			if err != nil {
+				t.Fatalf("New() with unusable download dir = %v, want fallback to default", err)
+			}
+			defer func() { _ = m.Close() }()
+			if got := m.Settings().DownloadDir; got != p.download {
+				t.Fatalf("DownloadDir = %q, want fallback %q", got, p.download)
+			}
+			if info, err := os.Stat(p.download); err != nil || !info.IsDir() {
+				t.Fatalf("fallback dir not created: info=%v err=%v", info, err)
+			}
+			// The fallback is persisted: the settings file on disk now
+			// points at the default, not the unusable directory.
+			raw, err := os.ReadFile(p.settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var saved settings.Settings
+			if err := json.Unmarshal(raw, &saved); err != nil {
+				t.Fatal(err)
+			}
+			if saved.DownloadDir != p.download {
+				t.Fatalf("persisted DownloadDir = %q, want %q", saved.DownloadDir, p.download)
+			}
+			// New torrents are stored under the fallback directory.
+			row, err := m.AddMagnet(magnet(hashA), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if row.Destination != p.download {
+				t.Fatalf("row destination = %q, want %q", row.Destination, p.download)
+			}
+		})
+	}
+}
+
+// A download directory that was deleted but whose parent still exists is
+// recreated in place instead of silently moving downloads to the default.
+func TestManagerRecreatesDeletedDownloadDir(t *testing.T) {
+	p := newPaths(t)
+	custom := filepath.Join(t.TempDir(), "gone", "dl")
+	writeTestSettingsWithDir(t, p, custom, 2)
+	m, err := New(Config{
+		SettingsPath: p.settings,
+		DBPath:       p.db,
+		TorrentDir:   p.torrents,
+		DownloadDir:  p.download,
+		LoopbackOnly: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.Close() }()
+	if got := m.Settings().DownloadDir; got != custom {
+		t.Fatalf("DownloadDir = %q, want recreated custom %q", got, custom)
+	}
+	if info, err := os.Stat(custom); err != nil || !info.IsDir() {
+		t.Fatalf("deleted dir not recreated: info=%v err=%v", info, err)
+	}
+}
+
+// Choosing an unusable directory explicitly in Settings is a user error the
+// UI can report, so ApplySettings still rejects it (unlike startup) and
+// keeps the previously working settings.
+func TestManagerApplySettingsRejectsUnusableDownloadDir(t *testing.T) {
+	p := newPaths(t)
+	m := newTestManager(t, p, 2)
+	f := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	next := m.Settings()
+	next.DownloadDir = filepath.Join(f, "dl")
+	if err := m.ApplySettings(next); err == nil {
+		t.Fatal("ApplySettings accepted an unusable download directory")
+	}
+	if got := m.Settings().DownloadDir; got != p.download {
+		t.Fatalf("DownloadDir after rejected apply = %q, want unchanged %q", got, p.download)
 	}
 }

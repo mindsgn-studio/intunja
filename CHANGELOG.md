@@ -2,6 +2,18 @@
 
 All notable changes to Intunja are documented here.
 
+## [1.1.1] - 2027-01-01
+
+### Fixed
+
+- The desktop app (and CLI) no longer refuse to start when the saved
+  download directory is gone or unusable (unmounted volume, permission
+  denied, replaced by a file, read-only). Startup falls back to the
+  default download directory in the user's Downloads folder, persists
+  it, and logs the change; a deleted folder whose parent still exists
+  is recreated in place. Choosing an unusable directory in Settings
+  still shows an error instead of silently changing it.
+
 ## [1.1.0] - 2026-12-31
 
 ### Added

@@ -5,6 +5,8 @@
 package downloads
 
 import (
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -155,6 +157,27 @@ func New(cfg Config) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A saved download directory may no longer exist or be usable (the
+	// volume was unmounted, the folder was deleted, permissions changed).
+	// That must not stop the app from starting: fall back to the default
+	// download directory (the user's Downloads folder) and persist it so
+	// the next launch starts cleanly too.
+	s := store.Get()
+	fallbacks := []string{
+		settings.Defaults(cfg.DownloadDir).DownloadDir,
+		filepath.Join(filepath.Dir(cfg.SettingsPath), "downloads"),
+	}
+	dir, err := usableDownloadDir(s.DownloadDir, fallbacks)
+	if err != nil {
+		return nil, wrapError(locales.ErrorCreateDownloadDirectory, err)
+	}
+	if dir != s.DownloadDir {
+		log.Printf("download directory %q is unavailable; using %q instead", s.DownloadDir, dir)
+		s.DownloadDir = dir
+		if err := store.Set(s); err != nil {
+			return nil, err
+		}
+	}
 	eng := engine.New()
 	m := &Manager{
 		eng:          eng,
@@ -209,8 +232,64 @@ func engineConfig(s settings.Settings, torrentDir string) engine.Config {
 	}
 }
 
+// ensureDownloadDir creates dir when missing and verifies it is a
+// writable directory, so a deleted folder whose parent still exists is
+// recreated while an uncreatable or read-only one is reported.
+func ensureDownloadDir(dir string) error {
+	if strings.TrimSpace(dir) == "" {
+		return fmt.Errorf("download directory is empty")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	probe, err := os.CreateTemp(dir, ".intunja-write-test-*")
+	if err != nil {
+		return err
+	}
+	name := probe.Name()
+	if err := probe.Close(); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	return os.Remove(name)
+}
+
+// usableDownloadDir returns the first usable directory among preferred and
+// fallbacks, creating it when needed. Duplicates are tried only once.
+func usableDownloadDir(preferred string, fallbacks []string) (string, error) {
+	seen := map[string]bool{}
+	var lastErr error
+	for _, dir := range append([]string{preferred}, fallbacks...) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			continue
+		}
+		if key := filepath.Clean(dir); !seen[key] {
+			seen[key] = true
+		} else {
+			continue
+		}
+		if err := ensureDownloadDir(dir); err != nil {
+			lastErr = err
+			continue
+		}
+		return dir, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no download directory configured")
+	}
+	return "", lastErr
+}
+
 func (m *Manager) applyEngineConfig(s settings.Settings) error {
-	if err := os.MkdirAll(s.DownloadDir, 0o755); err != nil {
+	if err := ensureDownloadDir(s.DownloadDir); err != nil {
 		return wrapError(locales.ErrorCreateDownloadDirectory, err)
 	}
 	cfg := engineConfig(s, m.torrentDir)
