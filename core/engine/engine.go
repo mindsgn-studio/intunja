@@ -613,21 +613,35 @@ func startUnderlying(tt *torrent.Torrent, states []fileState) {
 	if tt.Info() == nil {
 		return
 	}
-	// Raise every piece first, then re-impose per-file wanted flags below.
-	// File.Download alone does not reliably start all pieces before the
-	// torrent is otherwise active.
-	tt.DownloadAll()
+	hasHandles := false
 	for _, s := range states {
-		if s.uf == nil {
-			continue
+		if s.uf != nil {
+			hasHandles = true
+			break
 		}
-		if s.started {
-			s.uf.Download()
-		} else {
+	}
+	if !hasHandles {
+		// No per-file state/handle snapshot yet: fall back to
+		// downloading everything.
+		tt.DownloadAll()
+		return
+	}
+	// Drop stopped files first, at file and piece level, before started
+	// files raise any priorities. Raising every piece first (DownloadAll)
+	// and lowering stopped pieces afterwards is racy: effective piece
+	// priority is a max, and a peer picker goroutine can fetch a stopped
+	// file's piece in the window before it is lowered again.
+	for _, s := range states {
+		if !s.started && s.uf != nil {
 			s.uf.SetPriority(torrent.PiecePriorityNone)
 		}
 	}
 	applyFileStates(tt, states)
+	for _, s := range states {
+		if s.started && s.uf != nil {
+			s.uf.Download()
+		}
+	}
 }
 
 type fileState struct {
