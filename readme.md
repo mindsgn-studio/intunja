@@ -80,8 +80,11 @@ go tool mygo dev
 
 `scripts/build.sh` defaults to
 `darwin/universal,windows/amd64,windows/arm64,linux/amd64,linux/arm64`.
-It uses the local update signing key from `.mygo-keys/mygo-update.key`
-when `MYGO_UPDATER_PRIVATE_KEY` is not set. **Never commit that key.**
+It uses the local update signing key from
+`/etc/secrets/intunja.key/mygo-update.key` (override with
+`MYGO_UPDATER_KEY_FILE`) when `MYGO_UPDATER_PRIVATE_KEY` is not set; the
+legacy `.mygo-keys/mygo-update.key` is the fallback. **Never commit that
+key.**
 
 ## Terminal UI (`core/`)
 

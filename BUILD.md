@@ -46,11 +46,15 @@ Targets: `darwin/amd64`, `darwin/arm64`, `darwin/universal`,
 
 ### Update signing key
 
-`mygo.json` embeds the **public** key generated for this repository. A
-local private key exists at `.mygo-keys/mygo-update.key` (gitignored). It
-was generated with `go tool mygo keygen -o .mygo-keys` and must be moved to
-a password manager and copied to the GitHub Actions secret
-`MYGO_UPDATER_PRIVATE_KEY`; then delete the local copy.
+`mygo.json` embeds the **public** key generated for this repository. On
+this machine the private key lives outside the repo at
+`/etc/secrets/intunja.key/mygo-update.key`; `scripts/build.sh` and
+`scripts/build-release.sh` load it by default (override with
+`MYGO_UPDATER_KEY_FILE`, or export `MYGO_UPDATER_PRIVATE_KEY` to win over
+the file; the legacy `.mygo-keys/mygo-update.key` is the fallback). It
+was generated with `go tool mygo keygen` and must also be copied to a
+password manager and to the GitHub Actions secret
+`MYGO_UPDATER_PRIVATE_KEY`. **Never commit the private key.**
 
 Without the private key, apps still build, and `mygo build` prints that
 update files were not signed. The installed app refuses unsigned or
