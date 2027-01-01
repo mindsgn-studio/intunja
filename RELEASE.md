@@ -17,9 +17,10 @@ It compares the `mygo.json` version before and after the push
 (`scripts/release-decide.sh`):
 
 - **Version changed and `desktop-v<version>` does not exist yet:** creates
-  a draft GitHub release (notes from `CHANGELOG.md`), pushes the tag
-  explicitly (draft releases don't create the tag ref), then dispatches
-  `release.yml` on that tag to build Windows/macOS/Linux and publish. No
+  a published (public) GitHub release (notes from `CHANGELOG.md`), pushes
+  the tag explicitly if the release did not create it, then dispatches
+  `release.yml` on that tag to build Windows/macOS/Linux and attach the
+  assets. No
   personal access token is needed: dispatch events are exempt from the rule
   that `GITHUB_TOKEN`-created tags don't trigger workflows. The tag job
   therefore requests both `contents: write` (tag/release) and
@@ -44,12 +45,12 @@ changes on `main`. It reads `version` from `mygo.json`, creates the matching
 
 ```bash
 ./scripts/github-release.sh --dry-run   # show the plan
-./scripts/github-release.sh             # create draft release and push tag
+./scripts/github-release.sh             # create published release and push tag
 ```
 
-The default is a draft release. The pushed tag starts the release workflow,
-which builds the assets, uploads them to the existing draft and publishes it.
-Use `--publish` to create an already published release, or `--notes-file FILE`
+The release is published (public) by default — the pushed tag starts the
+release workflow, which builds the assets and uploads them to it. Use
+`--draft` to create a draft instead, or `--notes-file FILE`
 to supply custom release notes. The script needs the GitHub CLI (`gh`) and a
 signed-in account (`gh auth login`).
 
@@ -61,7 +62,7 @@ signed-in account (`gh auth login`).
 3. `test` and `desktop-test` run formatting, vet, `mygo vet`, and race
    tests.
 4. `desktop-prepare` checks the version, extracts notes and creates the
-   draft GitHub release `desktop-vX.Y.Z`.
+   published GitHub release `desktop-vX.Y.Z` if one does not exist yet.
 5. `desktop-build` runs three matrix jobs:
    - macOS runner: `darwin/arm64,darwin/amd64`, imports any signing
      certificate/notary credentials, builds `.app`/`.dmg`.
@@ -71,9 +72,11 @@ signed-in account (`gh auth login`).
      distro packages.
    Each job runs `go tool mygo build ... -upload`, which uploads assets
    and signed update files (`update-<platform>.json`, archives, deltas)
-   to the draft release.
-6. `desktop-publish` downloads all draft assets, writes and uploads
-   `checksums.txt`, and publishes the draft.
+   to the release.
+6. `desktop-publish` downloads all release assets, writes and uploads
+   `checksums.txt`, and ensures the release is published (`--draft=false`;
+   a no-op for normally created releases, and it sets `GH_REPO` explicitly
+   because the job has no checkout for `gh` to infer the repository from).
 
 ## Required repository secrets
 
@@ -131,5 +134,5 @@ runner's checkout of `mygo.json` from environment variables.
 
 The script checks the tag against `mygo.json`, runs `scripts/test.sh`,
 and invokes `mygo build` with the version. Add `-upload` with `GH_TOKEN`
-and `MYGO_UPDATER_PRIVATE_KEY` set to upload to a draft release, or let
+and `MYGO_UPDATER_PRIVATE_KEY` set to upload to the release, or let
 CI do it.

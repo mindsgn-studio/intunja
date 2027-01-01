@@ -30,6 +30,18 @@ for needle in ("contents: write", "actions: write", 'git config user.name "minds
     assert needle in job, f"auto-release tag job missing: {needle}"
 rel = pathlib.Path(".github/workflows/release.yml").read_text()
 assert "workflow_dispatch:" in rel, "release.yml must allow workflow_dispatch"
+# Releases are created published, not drafts.
+assert "--draft" not in job, "auto-release tag job must not create a draft release"
+for line in rel.splitlines():
+    if "release create" in line:
+        assert "--draft" not in line, f"release.yml must not create draft releases: {line}"
+# Publishing a published-from-start release still runs checksums; its gh
+# calls need an explicit repo (the job has no checkout to infer it from).
+pub = re.search(r"\n  desktop-publish:\n(.*?)(?=\n  [a-z-]+:\n|\Z)", rel, re.S)
+assert pub and "GH_REPO:" in pub.group(1), "desktop-publish must set GH_REPO for gh release commands"
+# A published release creation already creates the tag ref; only push a
+# tag that is still missing.
+assert 'ls-remote --exit-code --tags origin' in job, "tag push must skip an already-existing tag"
 print("auto-release workflow checks passed")
 PY
 

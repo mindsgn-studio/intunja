@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Create the desktop Git tag and GitHub release for the version in mygo.json.
-# The default is a draft release so .github/workflows/release.yml can build and
-# attach assets, then publish it.
+# The release is published (public) immediately; release.yml builds and
+# attaches the platform assets to it.
 #
 # Usage:
-#   ./scripts/github-release.sh [--publish] [--notes-file FILE] [--dry-run]
+#   ./scripts/github-release.sh [--draft] [--notes-file FILE] [--dry-run]
 #
 # Options:
-#   --publish          Create a published release instead of a draft.
+#   --draft            Create a draft release instead of a published one.
+#   --publish          Accepted for compatibility; published is the default.
 #   --notes-file FILE  Use release notes from FILE instead of CHANGELOG.md.
 #   --dry-run          Show what would happen without changing Git or GitHub.
 set -euo pipefail
@@ -17,12 +18,13 @@ usage() {
   sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
 }
 
-PUBLISH=0
+DRAFT=0
 DRY_RUN=0
 NOTES_FILE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --publish) PUBLISH=1; shift ;;
+    --draft) DRAFT=1; shift ;;
+    --publish) DRAFT=0; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --notes-file)
       if [[ $# -lt 2 ]]; then
@@ -106,10 +108,10 @@ if [[ "$DRY_RUN" == "1" ]]; then
   echo "tag: ${TAG} at ${HEAD_SHA}"
   echo "title: ${TITLE}"
   echo "notes: ${NOTES_FILE}"
-  if [[ "$PUBLISH" == "1" ]]; then
-    echo "release: published"
-  else
+  if [[ "$DRAFT" == "1" ]]; then
     echo "release: draft"
+  else
+    echo "release: published"
   fi
   exit 0
 fi
@@ -126,9 +128,9 @@ fi
 git tag -a "$TAG" -m "Release $TAG"
 
 # Create the release before pushing the tag, so the release workflow finds it
-# and skips creating its own draft release.
+# and skips creating its own release.
 RELEASE_ARGS=(release create "$TAG" --target "$HEAD_SHA" --title "$TITLE" --notes-file "$NOTES_FILE")
-if [[ "$PUBLISH" != "1" ]]; then
+if [[ "$DRAFT" == "1" ]]; then
   RELEASE_ARGS+=(--draft)
 fi
 if ! gh "${RELEASE_ARGS[@]}"; then
@@ -142,8 +144,8 @@ fi
 git push --force origin "$TAG"
 
 echo "==> created ${TAG} (${TITLE})."
-if [[ "$PUBLISH" == "1" ]]; then
-  echo "==> the release is published."
-else
+if [[ "$DRAFT" == "1" ]]; then
   echo "==> the release is a draft. The release workflow will publish it after builds finish."
+else
+  echo "==> the release is published. The release workflow will attach assets to it."
 fi
