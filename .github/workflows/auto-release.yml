@@ -1,0 +1,86 @@
+name: Auto release (desktop)
+
+# On every push to main (each merge): if the mygo.json version changed and
+# desktop-v<version> does not exist yet, create the tag + draft release,
+# then dispatch release.yml on that tag to build and publish it.
+# Merges without a version bump, or whose tag already exists, are skipped.
+# Manual tagging (scripts/github-release.sh, git push desktop-v*) still works.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      version: ${{ steps.decide.outputs.version }}
+      tag: ${{ steps.decide.outputs.tag }}
+      reason: ${{ steps.decide.outputs.reason }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Decide whether to cut a desktop release
+        id: decide
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: scripts/release-decide.sh "$BEFORE_SHA" "${{ github.sha }}" >> "$GITHUB_OUTPUT"
+      - name: Summarize decision
+        run: |
+          if [ "${{ steps.decide.outputs.release }}" = "true" ]; then
+            echo "Creating desktop release ${{ steps.decide.outputs.tag }} and dispatching the Release workflow." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No desktop release for this push (reason: ${{ steps.decide.outputs.reason }}, version: ${{ steps.decide.outputs.version }})." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  tag:
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.decide.outputs.tag }}
+      VERSION: ${{ needs.decide.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          python3 - "$VERSION" > release-notes.md <<'PY'
+          import re, sys
+          version = sys.argv[1]
+          text = open("CHANGELOG.md").read()
+          start = re.search(rf"^## \[?{re.escape(version)}\]?.*$", text, re.M)
+          if not start:
+              print(f"Intunja Desktop {version}")
+              sys.exit(0)
+          rest = text[start.end():]
+          nxt = re.search(r"^## ", rest, re.M)
+          print(text[start.start(): start.end() + (nxt.start() if nxt else len(rest))].strip())
+          PY
+          test -s release-notes.md
+      - name: Create tag and draft release
+        run: |
+          gh release create "$TAG" --target "${{ github.sha }}" --draft \
+            --title "Intunja Desktop $VERSION" --notes-file release-notes.md
+      # The tag was created with GITHUB_TOKEN and therefore does not trigger
+      # release.yml by itself; dispatch it explicitly on the new tag.
+      - name: Dispatch Release workflow on the new tag
+        run: gh workflow run release.yml --ref "$TAG"
+      - name: Summarize
+        run: |
+          echo "Tagged $TAG and dispatched release.yml. Desktop builds (Windows/macOS/Linux) will upload to the draft release and publish it." >> "$GITHUB_STEP_SUMMARY"

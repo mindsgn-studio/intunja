@@ -1,6 +1,10 @@
 name: Release
 
 on:
+  # workflow_dispatch lets auto-release.yml dispatch this workflow on a
+  # newly created desktop tag: tags created with GITHUB_TOKEN do not
+  # trigger push workflows, but dispatch events are exempt from that rule.
+  workflow_dispatch:
   push:
     tags:
       - "v*"

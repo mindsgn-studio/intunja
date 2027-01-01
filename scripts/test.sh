@@ -16,6 +16,9 @@ go vet ./...
 echo "==> mygo vet (native UI)"
 go tool mygo vet
 
+echo "==> release decision shell tests"
+./scripts/release-decide_test.sh
+
 echo "==> core tests with race detector"
 (cd core && go test -race ./...)
 
