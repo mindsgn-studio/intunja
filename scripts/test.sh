@@ -26,7 +26,7 @@ auto = pathlib.Path(".github/workflows/auto-release.yml").read_text()
 m = re.search(r"\n  tag:\n(.*?)(?=\n  [a-z-]+:\n|\Z)", auto, re.S)
 assert m, "auto-release tag job not found"
 job = m.group(1)
-for needle in ("contents: write", "actions: write", 'git push origin "$TAG"', "gh workflow run release.yml"):
+for needle in ("contents: write", "actions: write", 'git config user.name "mindsgn"', 'git config user.email "zookid@protonmail.com"', 'git push origin "$TAG"', "gh workflow run release.yml"):
     assert needle in job, f"auto-release tag job missing: {needle}"
 rel = pathlib.Path(".github/workflows/release.yml").read_text()
 assert "workflow_dispatch:" in rel, "release.yml must allow workflow_dispatch"
