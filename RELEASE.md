@@ -10,6 +10,27 @@ There are two release lines on the same repository:
 `mygo.json` `version` must be bumped and match the tag. The workflow's
 prepare job fails if `desktop-vX.Y.Z` does not match `mygo.json`.
 
+## Automated desktop releases on merge to main
+
+Every push to `main` (each merge) runs `.github/workflows/auto-release.yml`.
+It compares the `mygo.json` version before and after the push
+(`scripts/release-decide.sh`):
+
+- **Version changed and `desktop-v<version>` does not exist yet:** creates
+  the tag and a draft GitHub release (notes from `CHANGELOG.md`), then
+  dispatches `release.yml` on that tag to build Windows/macOS/Linux and
+  publish. No personal access token is needed: dispatch events are exempt
+  from the rule that `GITHUB_TOKEN`-created tags don't trigger workflows.
+- **Version unchanged or tag already exists:** skipped with a notice in the
+  workflow summary. Per `AGENTS.md` every fix/feature bumps the version, so
+  a merged change that should ship must include its bump.
+
+Manual tagging below still works and is idempotent with automation (an
+existing tag is skipped, never recreated). If automation created the tag
+but the dispatched run failed (e.g. `MYGO_UPDATER_PRIVATE_KEY` was unset),
+set the secret and re-run: Actions → Release → Run workflow, selecting the
+`desktop-v<version>` tag. The `release`/`desktop-*` jobs are unchanged.
+
 ## Create a tag and GitHub release locally
 
 Use `scripts/github-release.sh` after you commit the version and changelog
@@ -55,8 +76,10 @@ signed-in account (`gh auth login`).
 Update signing (required for desktop release; fail-fast if missing):
 
 - `MYGO_UPDATER_PRIVATE_KEY` — contents of `mygo-update.key` from
-  `go tool mygo keygen` (a local copy is in `.mygo-keys/`; move it to a
-  secret manager and delete the local copy after adding the secret).
+  `go tool mygo keygen` (on this machine the local copy is
+  `/etc/secrets/intunja.key/mygo-update.key`; also keep it in a secret
+  manager). Required in the repository where the workflow runs, including
+  for automated releases on merge to main.
 
 macOS signing/notarization (optional; if absent the macOS build is
 unsigned/ad-hoc):
