@@ -89,7 +89,9 @@ runner's checkout of `mygo.json` from environment variables.
   where releases are actually published and where update manifests are
   fetched from.
 - Set `MYGO_UPDATER_PRIVATE_KEY`. The committed public key in
-  `mygo.json` corresponds to the local `.mygo-keys/mygo-update.key`.
+  `mygo.json` corresponds to the local private key at
+  `/etc/secrets/intunja.key/mygo-update.key` (loaded by default by
+  `scripts/build-release.sh`; legacy fallback `.mygo-keys/mygo-update.key`).
 - Add signing secrets above for trusted macOS/Windows installs.
 - Get a signed, notarized macOS build and a signed Windows build checked
   on real machines. These have not been run in this workspace.
