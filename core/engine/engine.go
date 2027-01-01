@@ -429,7 +429,7 @@ func (e *Engine) attachStorage(spec *torrent.TorrentSpec, destination string) (i
 		return nil, fmt.Errorf("create download directory %s: %w", dir, err)
 	}
 	sc := storage.NewFile(dir)
-	spec.AddTorrentOpts.Storage = sc
+	spec.Storage = sc
 	return sc, nil
 }
 

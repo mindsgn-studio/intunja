@@ -10,6 +10,24 @@ There are two release lines on the same repository:
 `mygo.json` `version` must be bumped and match the tag. The workflow's
 prepare job fails if `desktop-vX.Y.Z` does not match `mygo.json`.
 
+## Create a tag and GitHub release locally
+
+Use `scripts/github-release.sh` after you commit the version and changelog
+changes on `main`. It reads `version` from `mygo.json`, creates the matching
+`desktop-vX.Y.Z` tag, and creates the GitHub release with notes from
+`CHANGELOG.md`.
+
+```bash
+./scripts/github-release.sh --dry-run   # show the plan
+./scripts/github-release.sh             # create draft release and push tag
+```
+
+The default is a draft release. The pushed tag starts the release workflow,
+which builds the assets, uploads them to the existing draft and publishes it.
+Use `--publish` to create an already published release, or `--notes-file FILE`
+to supply custom release notes. The script needs the GitHub CLI (`gh`) and a
+signed-in account (`gh auth login`).
+
 ## Desktop release flow
 
 1. Update `version` in `mygo.json` and add the version's section to

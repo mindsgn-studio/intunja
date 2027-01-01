@@ -5,11 +5,13 @@ package settings
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/mindsgn-studio/intunja/locales"
 )
 
 // Theme choices.
@@ -31,6 +33,7 @@ type Settings struct {
 	StartMinimized      bool     `json:"startMinimized"`
 	CloseToTray         bool     `json:"closeToTray"`
 	Notifications       bool     `json:"notifications"`
+	TourSeen            bool     `json:"tourSeen,omitempty"`
 	Theme               string   `json:"theme"`
 	Queued              []string `json:"queued,omitempty"`
 	WindowWidth         int      `json:"windowWidth,omitempty"`
@@ -93,26 +96,40 @@ func (s Settings) Normalize(downloadDir string) Settings {
 // Validate reports settings that cannot be applied.
 func (s Settings) Validate() error {
 	if strings.TrimSpace(s.DownloadDir) == "" {
-		return errors.New("download directory must not be empty")
+		return errors.New(locales.SettingsDownloadDirEmpty())
 	}
 	if strings.IndexByte(s.DownloadDir, 0) >= 0 {
-		return errors.New("download directory contains an invalid character")
+		return errors.New(locales.SettingsDownloadDirInvalidChar())
 	}
 	if s.MaxConcurrent < 1 || s.MaxConcurrent > 50 {
-		return errors.New("maximum concurrent downloads must be between 1 and 50")
+		return errors.New(locales.SettingsMaxConcurrentRange())
 	}
 	if s.MaxDownloadRateKBps < 0 || s.MaxUploadRateKBps < 0 {
-		return errors.New("rate limits must not be negative")
+		return errors.New(locales.SettingsRateLimitsNegative())
 	}
 	if s.IncomingPort < 1 || s.IncomingPort > 65535 {
-		return errors.New("incoming port must be between 1 and 65535")
+		return errors.New(locales.SettingsIncomingPortRange())
 	}
 	switch s.Theme {
 	case ThemeSystem, ThemeLight, ThemeDark:
 	default:
-		return fmt.Errorf("unknown theme %q", s.Theme)
+		return errors.New(locales.SettingsUnknownTheme(strconv.Quote(s.Theme)))
 	}
 	return nil
+}
+
+// localizedError wraps err with a translated message that keeps err in the
+// error chain.
+type localizedError struct {
+	format func(string) string
+	err    error
+}
+
+func (e localizedError) Error() string { return e.format(e.err.Error()) }
+func (e localizedError) Unwrap() error { return e.err }
+
+func wrapError(format func(string) string, err error) error {
+	return localizedError{format: format, err: err}
 }
 
 // Store is a concurrency-safe settings file.
@@ -129,7 +146,7 @@ func Load(path, downloadDir string) (*Store, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			return nil, fmt.Errorf("read settings: %w", err)
+			return nil, wrapError(locales.ErrorReadSettings, err)
 		}
 		if err := st.saveLocked(); err != nil {
 			return nil, err
@@ -191,7 +208,7 @@ func (st *Store) Path() string { return st.path }
 
 func (st *Store) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(st.path), 0o755); err != nil {
-		return fmt.Errorf("create settings directory: %w", err)
+		return wrapError(locales.ErrorCreateSettingsDirectory, err)
 	}
 	data, err := json.MarshalIndent(st.s, "", "  ")
 	if err != nil {
@@ -200,27 +217,27 @@ func (st *Store) saveLocked() error {
 	data = append(data, '\n')
 	tmp, err := os.CreateTemp(filepath.Dir(st.path), ".settings-*.tmp")
 	if err != nil {
-		return fmt.Errorf("write settings: %w", err)
+		return wrapError(locales.ErrorWriteSettings, err)
 	}
 	tmpName := tmp.Name()
 	cleanup := func() { _ = os.Remove(tmpName) }
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		cleanup()
-		return fmt.Errorf("write settings: %w", err)
+		return wrapError(locales.ErrorWriteSettings, err)
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		cleanup()
-		return fmt.Errorf("sync settings: %w", err)
+		return wrapError(locales.ErrorSyncSettings, err)
 	}
 	if err := tmp.Close(); err != nil {
 		cleanup()
-		return fmt.Errorf("close settings: %w", err)
+		return wrapError(locales.ErrorCloseSettings, err)
 	}
 	if err := os.Rename(tmpName, st.path); err != nil {
 		cleanup()
-		return fmt.Errorf("replace settings: %w", err)
+		return wrapError(locales.ErrorReplaceSettings, err)
 	}
 	return nil
 }
