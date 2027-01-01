@@ -64,7 +64,9 @@ signed-in account (`gh auth login`).
 4. `desktop-prepare` checks the version, extracts notes and creates the
    published GitHub release `desktop-vX.Y.Z` if one does not exist yet.
 5. `desktop-build` runs three matrix jobs:
-   - macOS runner: `darwin/arm64,darwin/amd64`, imports any signing
+   - macOS runner: `darwin/universal,darwin/arm64,darwin/amd64` (all three
+     flavours, so universal and per-arch installs each find their own
+     `update-<target>.json` manifest), imports any signing
      certificate/notary credentials, builds `.app`/`.dmg`.
    - Ubuntu runner: `windows/amd64,windows/arm64`, installs NSIS and
      `osslsigncode`, builds signed (when configured) installers.

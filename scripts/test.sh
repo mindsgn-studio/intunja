@@ -42,6 +42,10 @@ assert pub and "GH_REPO:" in pub.group(1), "desktop-publish must set GH_REPO for
 # A published release creation already creates the tag ref; only push a
 # tag that is still missing.
 assert 'ls-remote --exit-code --tags origin' in job, "tag push must skip an already-existing tag"
+# Apps built darwin/universal (scripts/build-release.sh) embed the feed
+# update-darwin-universal.json; per-arch apps embed update-darwin-<arch>.json.
+# CI must publish manifests for every flavor or the others 404 on update check.
+assert 'platform: "darwin/universal,darwin/arm64,darwin/amd64"' in rel, "macOS build must include darwin/universal"
 print("auto-release workflow checks passed")
 PY
 
