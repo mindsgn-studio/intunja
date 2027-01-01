@@ -33,6 +33,15 @@ assert "workflow_dispatch:" in rel, "release.yml must allow workflow_dispatch"
 print("auto-release workflow checks passed")
 PY
 
+echo "==> changelog checks"
+python3 - <<'PY'
+import json, pathlib
+version = json.load(open("mygo.json"))["version"]
+text = pathlib.Path("CHANGELOG.md").read_text()
+assert f"## [{version}]" in text, f"CHANGELOG.md has no section for {version}"
+print(f"CHANGELOG.md has a section for {version}")
+PY
+
 echo "==> core tests with race detector"
 (cd core && go test -race ./...)
 
