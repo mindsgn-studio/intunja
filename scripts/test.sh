@@ -19,6 +19,20 @@ go tool mygo vet
 echo "==> release decision shell tests"
 ./scripts/release-decide_test.sh
 
+echo "==> auto-release workflow checks"
+python3 - <<'PY'
+import pathlib, re
+auto = pathlib.Path(".github/workflows/auto-release.yml").read_text()
+m = re.search(r"\n  tag:\n(.*?)(?=\n  [a-z-]+:\n|\Z)", auto, re.S)
+assert m, "auto-release tag job not found"
+job = m.group(1)
+for needle in ("contents: write", "actions: write", 'git push origin "$TAG"', "gh workflow run release.yml"):
+    assert needle in job, f"auto-release tag job missing: {needle}"
+rel = pathlib.Path(".github/workflows/release.yml").read_text()
+assert "workflow_dispatch:" in rel, "release.yml must allow workflow_dispatch"
+print("auto-release workflow checks passed")
+PY
+
 echo "==> core tests with race detector"
 (cd core && go test -race ./...)
 
