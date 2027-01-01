@@ -85,6 +85,8 @@ jobs:
       # release.yml by itself; dispatch it explicitly on the new tag (next step).
       - name: Push the release tag
         run: |
+          git config user.name "mindsgn"
+          git config user.email "zookid@protonmail.com"
           git tag -a "$TAG" -m "Release $TAG"
           git push origin "$TAG"
       - name: Dispatch Release workflow on the new tag
