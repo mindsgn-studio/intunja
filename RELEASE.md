@@ -17,10 +17,14 @@ It compares the `mygo.json` version before and after the push
 (`scripts/release-decide.sh`):
 
 - **Version changed and `desktop-v<version>` does not exist yet:** creates
-  the tag and a draft GitHub release (notes from `CHANGELOG.md`), then
-  dispatches `release.yml` on that tag to build Windows/macOS/Linux and
-  publish. No personal access token is needed: dispatch events are exempt
-  from the rule that `GITHUB_TOKEN`-created tags don't trigger workflows.
+  a draft GitHub release (notes from `CHANGELOG.md`), pushes the tag
+  explicitly (draft releases don't create the tag ref), then dispatches
+  `release.yml` on that tag to build Windows/macOS/Linux and publish. No
+  personal access token is needed: dispatch events are exempt from the rule
+  that `GITHUB_TOKEN`-created tags don't trigger workflows. The tag job
+  therefore requests both `contents: write` (tag/release) and
+  `actions: write` (dispatch); without the latter it fails with
+  `403 Resource not accessible by integration`.
 - **Version unchanged or tag already exists:** skipped with a notice in the
   workflow summary. Per `AGENTS.md` every fix/feature bumps the version, so
   a merged change that should ship must include its bump.

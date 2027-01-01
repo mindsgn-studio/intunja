@@ -49,6 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
@@ -73,12 +74,19 @@ jobs:
           print(text[start.start(): start.end() + (nxt.start() if nxt else len(rest))].strip())
           PY
           test -s release-notes.md
-      - name: Create tag and draft release
+      - name: Create draft release
         run: |
-          gh release create "$TAG" --target "${{ github.sha }}" --draft \
-            --title "Intunja Desktop $VERSION" --notes-file release-notes.md
-      # The tag was created with GITHUB_TOKEN and therefore does not trigger
-      # release.yml by itself; dispatch it explicitly on the new tag.
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --target "${{ github.sha }}" --draft \
+              --title "Intunja Desktop $VERSION" --notes-file release-notes.md
+          fi
+      # A draft release does not create the tag ref until it is published,
+      # so push the tag explicitly. A GITHUB_TOKEN tag push does not trigger
+      # release.yml by itself; dispatch it explicitly on the new tag (next step).
+      - name: Push the release tag
+        run: |
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "$TAG"
       - name: Dispatch Release workflow on the new tag
         run: gh workflow run release.yml --ref "$TAG"
       - name: Summarize
