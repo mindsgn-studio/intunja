@@ -165,6 +165,8 @@ func (a *Desktop) handleEvents(events []downloads.Event) {
 }
 
 // HandleOpenURL handles a magnet link from the OS (deep link or command line).
+// External links prefill the Add dialog so the user confirms the magnet and
+// its destination before anything is added.
 func (a *Desktop) HandleOpenURL(raw string) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -174,12 +176,9 @@ func (a *Desktop) HandleOpenURL(raw string) {
 		a.toast(toastWarning, locales.ErrorUnsupportedLink())
 		return
 	}
-	if _, err := a.mgr.AddMagnet(raw, ""); err != nil {
-		a.toast(toastError, errorText(err))
-		return
-	}
-	a.afterChange()
-	a.toast(toastSuccess, locales.TorrentAdded())
+	a.magnetInput.Set(raw)
+	a.addDest.Set("")
+	a.addOpen.Set(true)
 }
 
 // HandlePaths adds .torrent files dropped on the window or passed on the

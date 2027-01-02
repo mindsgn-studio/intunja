@@ -17,6 +17,7 @@ const (
 	CodeConfigRequired          ErrorCode = "config_required"
 	CodeCreateDownloadDirectory ErrorCode = "create_download_directory"
 	CodeCreateDataDirectory     ErrorCode = "create_data_directory"
+	CodeDataDirLocked           ErrorCode = "data_dir_locked"
 	CodeOpenTorrentDatabase     ErrorCode = "open_torrent_database"
 	CodeConfigureTorrentEngine  ErrorCode = "configure_torrent_engine"
 	CodeSaveSettings            ErrorCode = "save_settings"

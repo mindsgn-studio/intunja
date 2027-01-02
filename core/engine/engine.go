@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -156,6 +157,18 @@ func (e *Engine) RehydrateFromPersister() {
 		log.Printf("rehydrate: failed to read persisted torrents: %v", err)
 		return
 	}
+	e.mut.Lock()
+	loopbackOnly := e.config.LoopbackOnly
+	e.mut.Unlock()
+	dropRestore := func(infohash, format string, args ...any) {
+		log.Printf(format, args...)
+		if infohash == "" {
+			return
+		}
+		if err := p.DeleteTorrent(infohash); err != nil {
+			log.Printf("rehydrate: drop failed row %s: %v", infohash, err)
+		}
+	}
 	for _, r := range rows {
 		magnet := r["magnet"]
 		infohash := r["infohash"]
@@ -174,31 +187,33 @@ func (e *Engine) RehydrateFromPersister() {
 		if magnet != "" {
 			san, _, err := SanitizeMagnet(magnet)
 			if err != nil {
-				log.Printf("rehydrate: invalid magnet for %s: %v", infohash, err)
+				dropRestore(infohash, "rehydrate: invalid magnet for %s: %v", infohash, err)
 				continue
 			}
 			spec, err = torrent.TorrentSpecFromMagnetUri(san)
 			if err != nil {
-				log.Printf("rehydrate: failed to parse magnet %s: %v", infohash, err)
+				dropRestore(infohash, "rehydrate: failed to parse magnet %s: %v", infohash, err)
 				continue
 			}
+			spec.PeerAddrs = filterPeerAddrs(spec.PeerAddrs, loopbackOnly)
 		} else if torrentPath != "" {
 			mi, err := metainfo.LoadFromFile(torrentPath)
 			if err != nil {
-				log.Printf("rehydrate: failed to load torrent file %s: %v", torrentPath, err)
+				dropRestore(infohash, "rehydrate: failed to load torrent file %s: %v", torrentPath, err)
 				continue
 			}
 			spec, err = torrent.TorrentSpecFromMetaInfoErr(mi)
 			if err != nil {
-				log.Printf("rehydrate: failed to parse torrent file %s: %v", torrentPath, err)
+				dropRestore(infohash, "rehydrate: failed to parse torrent file %s: %v", torrentPath, err)
 				continue
 			}
 		} else {
+			dropRestore(infohash, "rehydrate: torrent %s has no source", infohash)
 			continue
 		}
 		closer, err := e.attachStorage(spec, destination)
 		if err != nil {
-			log.Printf("rehydrate: storage for %s: %v", infohash, err)
+			dropRestore(infohash, "rehydrate: storage for %s: %v", infohash, err)
 			continue
 		}
 		tt, isNew, err := client.AddTorrentSpec(spec)
@@ -206,7 +221,7 @@ func (e *Engine) RehydrateFromPersister() {
 			if closer != nil {
 				_ = closer.Close()
 			}
-			log.Printf("rehydrate: failed to add torrent %s: %v", infohash, err)
+			dropRestore(infohash, "rehydrate: failed to add torrent %s: %v", infohash, err)
 			continue
 		}
 		ih := tt.InfoHash().HexString()
@@ -220,7 +235,7 @@ func (e *Engine) RehydrateFromPersister() {
 			}
 		}
 		if err := e.newTorrent(tt, desired == "started"); err != nil {
-			log.Printf("rehydrate: failed to register %s: %v", infohash, err)
+			dropRestore(infohash, "rehydrate: failed to register %s: %v", infohash, err)
 		}
 	}
 }
@@ -443,10 +458,12 @@ func (e *Engine) addTorrentSpec(spec *torrent.TorrentSpec, torrentPath, destinat
 	e.mut.Lock()
 	client := e.client
 	autoStart := e.config.AutoStart
+	loopbackOnly := e.config.LoopbackOnly
 	e.mut.Unlock()
 	if client == nil {
 		return errors.New("engine not configured: call Configure first")
 	}
+	spec.PeerAddrs = filterPeerAddrs(spec.PeerAddrs, loopbackOnly)
 
 	closer, err := e.attachStorage(spec, destination)
 	if err != nil {
@@ -564,13 +581,9 @@ func (e *Engine) newTorrent(tt *torrent.Torrent, desiredStart bool) error {
 		// StartTorrent issued before metadata arrived sets Started, and
 		// must not be lost either.
 		e.mut.Lock()
-		// Keep the pre-metadata stored state unless a persisted file
-		// selection must be applied. Calling upsertTorrentLocked here for
-		// every torrent races GetTorrents before StartTorrent runs.
-		stored := e.ts[ih]
+		stored, _ := e.upsertTorrentLocked(tt)
 		fm := e.desiredFiles[ih]
 		if fm != nil {
-			stored, _ = e.upsertTorrentLocked(tt)
 			for _, f := range stored.Files {
 				if f == nil {
 					continue
@@ -581,11 +594,22 @@ func (e *Engine) newTorrent(tt *torrent.Torrent, desiredStart bool) error {
 			}
 		}
 		manuallyStarted := stored != nil && stored.Started
+		name := ""
+		if stored != nil {
+			name = stored.Name
+		}
 		var states []fileState
 		if stored != nil {
 			states = snapshotFileStates(stored)
 		}
 		e.mut.Unlock()
+		// Metadata gives a magnet its real name; persist it now so a restart
+		// before the next Poll/GetTorrents tick still shows the name.
+		if name != "" {
+			if err := e.persist(persistOp{Op: "upsert", InfoHash: ih, Name: name, DesiredState: desiredState(manuallyStarted)}); err != nil {
+				log.Printf("persist metadata name %s: %v", ih, err)
+			}
+		}
 		switch {
 		case desiredStart && !manuallyStarted:
 			_ = e.StartTorrent(ih)
@@ -827,12 +851,16 @@ func (e *Engine) DeleteTorrent(infohash string) error {
 	closer := e.storages[t.InfoHash]
 	delete(e.storages, t.InfoHash)
 	client := e.client
+	storeDir := e.config.TorrentStoreDirectory
 	e.mut.Unlock()
 	if closer != nil {
 		_ = closer.Close()
 	}
 
 	_ = os.Remove(filepath.Join(e.cacheDir, infohash+".torrent"))
+	if storeDir != "" {
+		_ = os.Remove(filepath.Join(storeDir, t.InfoHash+".torrent"))
+	}
 	if client != nil {
 		if tt, ok := client.Torrent(ih); ok {
 			tt.Drop()
@@ -935,6 +963,37 @@ func (e *Engine) encodeDesiredFileStatesLocked(t *Torrent) string {
 		return ""
 	}
 	return string(b)
+}
+
+// filterPeerAddrs drops peer hints that point at private, loopback, link-local
+// or unspecified addresses. Magnet links come from untrusted input, so they
+// must not make the client probe local or LAN hosts. Loopback-only mode keeps
+// loopback peers so local tests and local transfers keep working.
+func filterPeerAddrs(addrs []string, loopbackOnly bool) []string {
+	if len(addrs) == 0 {
+		return addrs
+	}
+	out := make([]string, 0, len(addrs))
+	for _, addr := range addrs {
+		host := addr
+		if h, _, err := net.SplitHostPort(addr); err == nil {
+			host = h
+		}
+		ip := net.ParseIP(host)
+		if ip != nil && blockedPeerIP(ip, loopbackOnly) {
+			continue
+		}
+		out = append(out, addr)
+	}
+	return out
+}
+
+func blockedPeerIP(ip net.IP, loopbackOnly bool) bool {
+	if ip.IsLoopback() {
+		return !loopbackOnly
+	}
+	return ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast()
 }
 
 func str2ih(str string) (metainfo.Hash, error) {

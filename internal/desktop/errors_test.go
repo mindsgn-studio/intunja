@@ -21,6 +21,7 @@ func TestErrorTextTranslatesCoreErrors(t *testing.T) {
 		{"invalid source", downloads.ErrInvalid, locales.InvalidTorrentSource()},
 		{"not found", downloads.ErrNotFound, locales.TorrentNotFound()},
 		{"closed", downloads.ErrClosed, locales.DownloadsManagerClosed()},
+		{"data dir locked", &downloads.Error{Code: downloads.CodeDataDirLocked}, locales.ErrorDataDirLocked()},
 		{"empty dir", &settings.Error{Code: settings.CodeDownloadDirEmpty}, locales.SettingsDownloadDirEmpty()},
 		{"bad theme", &settings.Error{Code: settings.CodeUnknownTheme, Detail: `"blue"`}, locales.SettingsUnknownTheme(`"blue"`)},
 		{"save settings wraps settings error", &downloads.Error{

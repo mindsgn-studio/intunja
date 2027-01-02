@@ -113,6 +113,11 @@ func TestStartAndStopFileChangeWhatDownloads(t *testing.T) {
 		_, pa, _ := findFile("a.bin")
 		return pa != nil && pa() >= 100
 	})
+	// Overall progress counts wanted files only: stopping b must not stop the
+	// torrent from reaching 100%.
+	if got := e.GetTorrents()[ih].Percent; got < 100 {
+		t.Fatalf("wanted-only percent = %.2f, want 100 with b stopped", got)
+	}
 	// Give a buggy implementation a moment to (wrongly) fetch b too.
 	time.Sleep(500 * time.Millisecond)
 	if got := e.GetTorrents()[ih].fileCompleted("b.bin"); got != 0 {

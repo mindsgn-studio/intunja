@@ -79,10 +79,11 @@ type Manager struct {
 	store        *settings.Store
 	dbPath       string
 	torrentDir   string
-	queued       map[string]bool
+	queued       []string
 	completeSeen map[string]bool
 	loopback     bool
 	closed       bool
+	lock         *engine.DirLock
 }
 
 // Config configures a Manager.
@@ -102,6 +103,19 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.SettingsPath == "" || cfg.DBPath == "" || cfg.TorrentDir == "" {
 		return nil, &Error{Code: CodeConfigRequired}
 	}
+	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0o755); err != nil {
+		return nil, wrapError(CodeCreateDataDirectory, err)
+	}
+	dirLock, err := engine.AcquireDirLock(filepath.Dir(cfg.DBPath))
+	if err != nil {
+		return nil, wrapError(CodeDataDirLocked, err)
+	}
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			_ = dirLock.Release()
+		}
+	}()
 	store, err := settings.Load(cfg.SettingsPath, cfg.DownloadDir)
 	if err != nil {
 		return nil, err
@@ -120,6 +134,7 @@ func New(cfg Config) (*Manager, error) {
 	if err != nil {
 		return nil, wrapError(CodeCreateDownloadDirectory, err)
 	}
+	dir = resolveDir(dir)
 	if dir != s.DownloadDir {
 		log.Printf("download directory %q is unavailable; using %q instead", s.DownloadDir, dir)
 		s.DownloadDir = dir
@@ -133,18 +148,18 @@ func New(cfg Config) (*Manager, error) {
 		store:        store,
 		dbPath:       cfg.DBPath,
 		torrentDir:   cfg.TorrentDir,
-		queued:       map[string]bool{},
 		completeSeen: map[string]bool{},
 		loopback:     cfg.LoopbackOnly,
+		lock:         dirLock,
 	}
 	for _, ih := range store.Get().Queued {
-		m.queued[ih] = true
+		if ih != "" && !m.isQueuedLocked(ih) {
+			m.queued = append(m.queued, ih)
+		}
 	}
 	if err := m.applyEngineConfig(store.Get()); err != nil {
+		eng.Close()
 		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0o755); err != nil {
-		return nil, wrapError(CodeCreateDataDirectory, err)
 	}
 	pers, err := engine.NewPersister(cfg.DBPath)
 	if err != nil {
@@ -163,7 +178,20 @@ func New(cfg Config) (*Manager, error) {
 		}
 	}
 	m.mu.Unlock()
+	succeeded = true
 	return m, nil
+}
+
+// resolveDir returns an absolute, cleaned directory path. Empty stays empty.
+func resolveDir(dir string) string {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		return filepath.Clean(abs)
+	}
+	return filepath.Clean(dir)
 }
 
 func engineConfig(s settings.Settings, torrentDir string) engine.Config {
@@ -237,10 +265,7 @@ func usableDownloadDir(preferred string, fallbacks []string) (string, error) {
 	return "", lastErr
 }
 
-func (m *Manager) applyEngineConfig(s settings.Settings) error {
-	if err := ensureDownloadDir(s.DownloadDir); err != nil {
-		return wrapError(CodeCreateDownloadDirectory, err)
-	}
+func (m *Manager) engineConfigFor(s settings.Settings) engine.Config {
 	cfg := engineConfig(s, m.torrentDir)
 	if m.loopback {
 		cfg.DisableDHT = true
@@ -249,7 +274,14 @@ func (m *Manager) applyEngineConfig(s settings.Settings) error {
 		cfg.NoDefaultPortForwarding = true
 		cfg.LoopbackOnly = true
 	}
-	if err := m.eng.Configure(cfg); err != nil {
+	return cfg
+}
+
+func (m *Manager) applyEngineConfig(s settings.Settings) error {
+	if err := ensureDownloadDir(s.DownloadDir); err != nil {
+		return wrapError(CodeCreateDownloadDirectory, err)
+	}
+	if err := m.eng.Configure(m.engineConfigFor(s)); err != nil {
 		return wrapError(CodeConfigureTorrentEngine, err)
 	}
 	return nil
@@ -266,19 +298,23 @@ func (m *Manager) ApplySettings(next settings.Settings) error {
 	if err := next.Validate(); err != nil {
 		return err
 	}
-	next = next.Normalize(m.store.Get().DownloadDir)
+	old := m.store.Get()
+	next = next.Normalize(old.DownloadDir)
+	next.DownloadDir = resolveDir(next.DownloadDir)
 	// Keep the existing queue; queued hashes are managed by the manager.
-	next.Queued = m.store.Get().Queued
+	next.Queued = old.Queued
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return errManagerClosed
 	}
-	if err := m.applyEngineConfig(next); err != nil {
-		return err
-	}
-	if m.pers != nil {
-		m.eng.RehydrateFromPersister()
+	if m.engineConfigFor(old) != m.engineConfigFor(next) {
+		if err := m.applyEngineConfig(next); err != nil {
+			return err
+		}
+		if m.pers != nil {
+			m.eng.RehydrateFromPersister()
+		}
 	}
 	if err := m.store.Set(next); err != nil {
 		return wrapError(CodeSaveSettings, err)
@@ -287,7 +323,7 @@ func (m *Manager) ApplySettings(next settings.Settings) error {
 	return nil
 }
 
-// Close stops the engine and closes the database.
+// Close stops the engine, closes the database and releases the data-dir lock.
 func (m *Manager) Close() error {
 	m.mu.Lock()
 	if m.closed {
@@ -297,13 +333,21 @@ func (m *Manager) Close() error {
 	m.closed = true
 	pers := m.pers
 	m.pers = nil
+	lock := m.lock
+	m.lock = nil
 	m.mu.Unlock()
 	m.eng.DetachPersister()
 	m.eng.Close()
+	var firstErr error
 	if pers != nil {
-		return pers.Close()
+		firstErr = pers.Close()
 	}
-	return nil
+	if lock != nil {
+		if err := lock.Release(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // IsClosed reports whether Close was called.
@@ -327,7 +371,7 @@ func (m *Manager) AddMagnet(rawURI, destination string) (Row, error) {
 	if ih == "" {
 		return Row{}, invalidSourceNoInfoHash()
 	}
-	destination = strings.TrimSpace(destination)
+	destination = resolveDir(destination)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -364,7 +408,7 @@ func (m *Manager) AddTorrentFile(path, destination string) (Row, error) {
 	if m.hasTorrentLocked(ih) {
 		return Row{}, ErrDuplicate
 	}
-	if err := m.eng.NewTorrentFileAt(path, strings.TrimSpace(destination)); err != nil {
+	if err := m.eng.NewTorrentFileAt(path, resolveDir(destination)); err != nil {
 		return Row{}, wrapError(CodeAddTorrentFile, err)
 	}
 	m.admitNewLocked(ih)
@@ -386,8 +430,40 @@ func (m *Manager) admitNewLocked(ih string) {
 			return
 		}
 	}
-	m.queued[ih] = true
+	m.enqueueLocked(ih)
 	m.saveQueuedLocked()
+}
+
+func (m *Manager) isQueuedLocked(ih string) bool {
+	for _, q := range m.queued {
+		if q == ih {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) removeQueuedLocked(ih string) bool {
+	for i, q := range m.queued {
+		if q == ih {
+			copy(m.queued[i:], m.queued[i+1:])
+			m.queued = m.queued[:len(m.queued)-1]
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) enqueueLocked(ih string) {
+	if !m.isQueuedLocked(ih) {
+		m.queued = append(m.queued, ih)
+	}
+}
+
+// isComplete reports whether a torrent is fully downloaded. Completed torrents
+// that keep seeding do not hold a concurrent download slot.
+func isComplete(t *engine.Torrent) bool {
+	return t != nil && t.Loaded && t.Percent >= 100
 }
 
 func (m *Manager) maxConcurrent() int {
@@ -398,11 +474,12 @@ func (m *Manager) maxConcurrent() int {
 	return n
 }
 
-// activeLocked returns sorted active (started, not queued) hashes.
+// activeLocked returns sorted active (started, not queued, not complete)
+// hashes.
 func (m *Manager) activeLocked(ts map[string]*engine.Torrent) []string {
 	var out []string
 	for ih, t := range ts {
-		if t != nil && t.Started && !m.queued[ih] {
+		if t != nil && t.Started && !m.isQueuedLocked(ih) && !isComplete(t) {
 			out = append(out, ih)
 		}
 	}
@@ -411,26 +488,25 @@ func (m *Manager) activeLocked(ts map[string]*engine.Torrent) []string {
 }
 
 func (m *Manager) saveQueuedLocked() {
-	hashes := make([]string, 0, len(m.queued))
-	for ih := range m.queued {
-		hashes = append(hashes, ih)
-	}
-	sort.Strings(hashes)
-	m.store.SetQueued(hashes)
+	m.store.SetQueued(append([]string(nil), m.queued...))
 }
 
 // reconcileLocked enforces the queue after load or a settings change.
 // Caller must hold m.mu.
 func (m *Manager) reconcileLocked() {
+	oldQueued := append([]string(nil), m.queued...)
 	ts := m.eng.GetTorrents()
-	for ih := range m.queued {
+	kept := make([]string, 0, len(m.queued))
+	for _, ih := range m.queued {
 		if _, ok := ts[ih]; !ok {
-			delete(m.queued, ih)
+			continue
 		}
+		kept = append(kept, ih)
 	}
+	m.queued = kept
 	// Queued entries must be stopped (for example after a restart where
 	// the torrent was saved as started before the limit was lowered).
-	for ih := range m.queued {
+	for _, ih := range m.queued {
 		if t := ts[ih]; t != nil && t.Started {
 			_ = m.eng.StopTorrent(ih)
 			t.Started = false
@@ -441,29 +517,40 @@ func (m *Manager) reconcileLocked() {
 	if len(active) > max {
 		for _, ih := range active[max:] {
 			if err := m.eng.StopTorrent(ih); err == nil {
-				m.queued[ih] = true
+				m.enqueueLocked(ih)
 			}
 		}
 		active = active[:max]
 	}
-	// Fill free slots from queued entries, sorted for determinism.
+	// Fill free slots from the queue in FIFO order (oldest addition first).
 	waiting := make([]string, 0, len(m.queued))
-	for ih := range m.queued {
-		waiting = append(waiting, ih)
-	}
-	sort.Strings(waiting)
-	for _, ih := range waiting {
+	for i, ih := range m.queued {
 		if len(active) >= max {
+			waiting = append(waiting, m.queued[i:]...)
 			break
 		}
-		delete(m.queued, ih)
 		if err := m.eng.StartTorrent(ih); err != nil {
-			m.queued[ih] = true
+			waiting = append(waiting, ih)
 			continue
 		}
 		active = append(active, ih)
 	}
-	m.saveQueuedLocked()
+	m.queued = waiting
+	if !sameQueue(oldQueued, m.queued) {
+		m.saveQueuedLocked()
+	}
+}
+
+func sameQueue(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Start resumes a torrent. It returns ErrQueueFull when no slot is free.
@@ -478,18 +565,19 @@ func (m *Manager) Start(ih string) error {
 	if !ok {
 		return ErrNotFound
 	}
-	if t.Started && !m.queued[ih] {
+	if t.Started && !m.isQueuedLocked(ih) {
 		return nil
 	}
-	wasQueued := m.queued[ih]
+	wasQueued := m.isQueuedLocked(ih)
 	if len(m.activeLocked(ts)) >= m.maxConcurrent() {
 		// Keep it queued and tell the caller to free a slot first.
 		return ErrQueueFull
 	}
-	delete(m.queued, ih)
+	oldQueue := append([]string(nil), m.queued...)
+	m.removeQueuedLocked(ih)
 	if err := m.eng.StartTorrent(ih); err != nil {
 		if wasQueued {
-			m.queued[ih] = true
+			m.queued = oldQueue
 		}
 		m.saveQueuedLocked()
 		return err
@@ -508,14 +596,15 @@ func (m *Manager) Stop(ih string) error {
 	if _, ok := m.eng.GetTorrents()[ih]; !ok {
 		return ErrNotFound
 	}
-	delete(m.queued, ih)
+	m.removeQueuedLocked(ih)
 	err := m.eng.StopTorrent(ih)
 	m.reconcileLocked()
 	return err
 }
 
-// Delete removes a torrent from the list. When deleteFiles is true, the
-// torrent's downloaded files under its destination are deleted first.
+// Delete removes a torrent from the list. The engine drops the torrent and
+// releases its files first; when deleteFiles is true, the downloaded files,
+// their .part files and the stored .torrent copy are removed afterwards.
 func (m *Manager) Delete(ih string, deleteFiles bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -527,19 +616,24 @@ func (m *Manager) Delete(ih string, deleteFiles bool) error {
 	if !ok {
 		return ErrNotFound
 	}
+	info := m.persistedInfoLocked()[ih]
+	if err := m.eng.DeleteTorrent(ih); err != nil {
+		return err
+	}
+	m.removeQueuedLocked(ih)
+	delete(m.completeSeen, ih)
 	if deleteFiles {
-		info := m.persistedInfoLocked()[ih]
 		dest := info.destination
 		if dest == "" {
 			dest = m.store.Get().DownloadDir
 		}
 		deleteTorrentFiles(dest, t)
+		if info.torrentPath != "" {
+			_ = os.Remove(info.torrentPath)
+		}
 	}
-	delete(m.queued, ih)
-	delete(m.completeSeen, ih)
-	err := m.eng.DeleteTorrent(ih)
 	m.reconcileLocked()
-	return err
+	return nil
 }
 
 func deleteTorrentFiles(dest string, t *engine.Torrent) {
@@ -559,6 +653,7 @@ func deleteTorrentFiles(dest string, t *engine.Torrent) {
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
 		}
+		_ = os.Remove(p + ".part")
 		_ = os.Remove(p)
 		// Remove empty parent directories, stopping at the destination.
 		for dir := filepath.Dir(p); dir != base && strings.HasPrefix(dir, base+string(filepath.Separator)); dir = filepath.Dir(dir) {
@@ -569,14 +664,34 @@ func deleteTorrentFiles(dest string, t *engine.Torrent) {
 	}
 }
 
-// StartFile resumes one file of a torrent.
+// StartFile resumes one file of a torrent. Starting a queued or paused
+// torrent's file must not bypass the concurrent download limit.
 func (m *Manager) StartFile(ih, path string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return errManagerClosed
 	}
-	return m.eng.StartFile(ih, path)
+	ts := m.eng.GetTorrents()
+	t, ok := ts[ih]
+	if !ok {
+		return ErrNotFound
+	}
+	if t.Started && !m.isQueuedLocked(ih) {
+		return m.eng.StartFile(ih, path)
+	}
+	if len(m.activeLocked(ts)) >= m.maxConcurrent() {
+		return ErrQueueFull
+	}
+	oldQueue := append([]string(nil), m.queued...)
+	m.removeQueuedLocked(ih)
+	if err := m.eng.StartFile(ih, path); err != nil {
+		m.queued = oldQueue
+		m.saveQueuedLocked()
+		return err
+	}
+	m.saveQueuedLocked()
+	return nil
 }
 
 // StopFile pauses one file of a torrent.
@@ -635,6 +750,7 @@ func (m *Manager) Magnet(ih string) string {
 type persistedInfo struct {
 	magnet      string
 	destination string
+	torrentPath string
 }
 
 func (m *Manager) persistedInfoLocked() map[string]persistedInfo {
@@ -647,7 +763,7 @@ func (m *Manager) persistedInfoLocked() map[string]persistedInfo {
 		return out
 	}
 	for _, r := range rows {
-		out[r["infohash"]] = persistedInfo{magnet: r["magnet"], destination: r["destination"]}
+		out[r["infohash"]] = persistedInfo{magnet: r["magnet"], destination: r["destination"], torrentPath: r["torrent_path"]}
 	}
 	return out
 }
@@ -698,7 +814,7 @@ func (m *Manager) rowLocked(ih string, ts map[string]*engine.Torrent, info map[s
 	if dest == "" {
 		dest = m.store.Get().DownloadDir
 	}
-	queued := m.queued[ih]
+	queued := m.isQueuedLocked(ih)
 	status := StatusPaused
 	switch {
 	case queued:
@@ -757,6 +873,8 @@ func (m *Manager) Poll() ([]Row, []Event) {
 	if m.closed {
 		return nil, nil
 	}
+	// A finished download frees its slot; promote the next queued torrent.
+	m.reconcileLocked()
 	rows := m.snapshotLocked()
 	var events []Event
 	present := map[string]bool{}
