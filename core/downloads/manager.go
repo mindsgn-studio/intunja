@@ -12,63 +12,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/mindsgn-studio/intunja/core/engine"
-	"github.com/mindsgn-studio/intunja/internal/settings"
-	"github.com/mindsgn-studio/intunja/locales"
+	"github.com/mindsgn-studio/intunja/core/settings"
 )
-
-// localizedError says its message in the app's current language.
-type localizedError struct{ msg func() string }
-
-func (e *localizedError) Error() string { return e.msg() }
-
-// invalidSourceError keeps ErrInvalid as the sentinel and adds detail.
-type invalidSourceError struct{ msg func() string }
-
-func (e invalidSourceError) Error() string { return e.msg() }
-func (e invalidSourceError) Unwrap() error { return ErrInvalid }
-
-// wrappedError keeps err in the chain while translating its context.
-type wrappedError struct {
-	format func(string) string
-	err    error
-}
-
-func (e wrappedError) Error() string { return e.format(e.err.Error()) }
-func (e wrappedError) Unwrap() error { return e.err }
-
-func wrapError(format func(string) string, err error) error {
-	return wrappedError{format: format, err: err}
-}
-
-var (
-	// ErrDuplicate means a torrent with the same info hash is already added.
-	ErrDuplicate error = &localizedError{msg: locales.TorrentAlreadyInList}
-	// ErrQueueFull means the concurrent download limit is reached.
-	ErrQueueFull error = &localizedError{msg: locales.DownloadLimitReached}
-	// ErrInvalid means the magnet link or torrent file is not valid.
-	ErrInvalid error = &localizedError{msg: locales.InvalidTorrentSource}
-	// ErrNotFound means no torrent has this info hash.
-	ErrNotFound error = &localizedError{msg: locales.TorrentNotFound}
-
-	errManagerClosed = &localizedError{msg: locales.DownloadsManagerClosed}
-)
-
-func invalidSourceDetail(detail string) error {
-	return invalidSourceError{msg: func() string { return locales.InvalidTorrentSourceDetail(detail) }}
-}
-
-func invalidSourceNoInfoHash() error {
-	return invalidSourceError{msg: locales.InvalidTorrentSourceNoInfoHash}
-}
-
-func invalidSourceNoFile() error {
-	return invalidSourceError{msg: locales.InvalidTorrentSourceNoFile}
-}
 
 // Status values shown in the UI.
 const (
@@ -151,7 +100,7 @@ type Config struct {
 // torrents and reconciles the queue.
 func New(cfg Config) (*Manager, error) {
 	if cfg.SettingsPath == "" || cfg.DBPath == "" || cfg.TorrentDir == "" {
-		return nil, &localizedError{msg: locales.ErrorDownloadsConfigRequired}
+		return nil, &Error{Code: CodeConfigRequired}
 	}
 	store, err := settings.Load(cfg.SettingsPath, cfg.DownloadDir)
 	if err != nil {
@@ -169,7 +118,7 @@ func New(cfg Config) (*Manager, error) {
 	}
 	dir, err := usableDownloadDir(s.DownloadDir, fallbacks)
 	if err != nil {
-		return nil, wrapError(locales.ErrorCreateDownloadDirectory, err)
+		return nil, wrapError(CodeCreateDownloadDirectory, err)
 	}
 	if dir != s.DownloadDir {
 		log.Printf("download directory %q is unavailable; using %q instead", s.DownloadDir, dir)
@@ -195,12 +144,12 @@ func New(cfg Config) (*Manager, error) {
 		return nil, err
 	}
 	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0o755); err != nil {
-		return nil, wrapError(locales.ErrorCreateDataDirectory, err)
+		return nil, wrapError(CodeCreateDataDirectory, err)
 	}
 	pers, err := engine.NewPersister(cfg.DBPath)
 	if err != nil {
 		eng.Close()
-		return nil, wrapError(locales.ErrorOpenTorrentDatabase, err)
+		return nil, wrapError(CodeOpenTorrentDatabase, err)
 	}
 	m.pers = pers
 	eng.AttachPersister(pers)
@@ -290,7 +239,7 @@ func usableDownloadDir(preferred string, fallbacks []string) (string, error) {
 
 func (m *Manager) applyEngineConfig(s settings.Settings) error {
 	if err := ensureDownloadDir(s.DownloadDir); err != nil {
-		return wrapError(locales.ErrorCreateDownloadDirectory, err)
+		return wrapError(CodeCreateDownloadDirectory, err)
 	}
 	cfg := engineConfig(s, m.torrentDir)
 	if m.loopback {
@@ -301,7 +250,7 @@ func (m *Manager) applyEngineConfig(s settings.Settings) error {
 		cfg.LoopbackOnly = true
 	}
 	if err := m.eng.Configure(cfg); err != nil {
-		return wrapError(locales.ErrorConfigureTorrentEngine, err)
+		return wrapError(CodeConfigureTorrentEngine, err)
 	}
 	return nil
 }
@@ -332,7 +281,7 @@ func (m *Manager) ApplySettings(next settings.Settings) error {
 		m.eng.RehydrateFromPersister()
 	}
 	if err := m.store.Set(next); err != nil {
-		return wrapError(locales.ErrorSaveSettings, err)
+		return wrapError(CodeSaveSettings, err)
 	}
 	m.reconcileLocked()
 	return nil
@@ -389,7 +338,7 @@ func (m *Manager) AddMagnet(rawURI, destination string) (Row, error) {
 		return Row{}, ErrDuplicate
 	}
 	if err := m.eng.NewMagnetAt(rawURI, destination); err != nil {
-		return Row{}, wrapError(locales.ErrorAddMagnet, err)
+		return Row{}, wrapError(CodeAddMagnet, err)
 	}
 	m.admitNewLocked(ih)
 	return m.rowLocked(ih, m.eng.GetTorrents(), m.persistedInfoLocked())
@@ -416,7 +365,7 @@ func (m *Manager) AddTorrentFile(path, destination string) (Row, error) {
 		return Row{}, ErrDuplicate
 	}
 	if err := m.eng.NewTorrentFileAt(path, strings.TrimSpace(destination)); err != nil {
-		return Row{}, wrapError(locales.ErrorAddTorrentFile, err)
+		return Row{}, wrapError(CodeAddTorrentFile, err)
 	}
 	m.admitNewLocked(ih)
 	return m.rowLocked(ih, m.eng.GetTorrents(), m.persistedInfoLocked())
@@ -840,18 +789,3 @@ func (m *Manager) ActiveSummary(rows []Row) (down, up float32, active int) {
 	}
 	return down, up, active
 }
-
-// SetQueuedOnly is a test helper that records a queue without touching the
-// engine. It is not used by the desktop app.
-func (m *Manager) queueForTest(hashes ...string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.queued = map[string]bool{}
-	for _, ih := range hashes {
-		m.queued[ih] = true
-	}
-	m.saveQueuedLocked()
-}
-
-// completionTime is kept for deterministic tests of event timestamps.
-var completionTime = time.Now

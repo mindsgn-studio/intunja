@@ -14,7 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/mindsgn-studio/intunja/internal/downloads"
+	"github.com/mindsgn-studio/intunja/core/downloads"
 	"github.com/mindsgn-studio/intunja/locales"
 )
 
@@ -174,7 +174,7 @@ func Run(version string) error {
 		})
 		if err != nil {
 			log.Printf("startup failed: %v", err)
-			mygo.Dialog.Error(locales.StartupErrorTitle(), err.Error())
+			mygo.Dialog.Error(locales.StartupErrorTitle(), errorText(err))
 			app.Quit()
 			return
 		}

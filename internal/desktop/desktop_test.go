@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/mindsgn-studio/intunja/internal/downloads"
-	"github.com/mindsgn-studio/intunja/internal/settings"
+	"github.com/mindsgn-studio/intunja/core/downloads"
+	"github.com/mindsgn-studio/intunja/core/settings"
 )
 
 type fakePlatform struct {

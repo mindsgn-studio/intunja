@@ -15,7 +15,7 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
-	"github.com/mindsgn-studio/intunja/internal/settings"
+	"github.com/mindsgn-studio/intunja/core/settings"
 )
 
 func freePort(t *testing.T) int {
@@ -97,6 +97,10 @@ func TestManagerAddValidateDuplicateAndPersist(t *testing.T) {
 
 	if _, err := m.AddMagnet("not a magnet", ""); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("invalid magnet error = %v, want ErrInvalid", err)
+	}
+	var typed *Error
+	if _, err := m.AddMagnet("not a magnet", ""); !errors.As(err, &typed) || typed.Code != CodeInvalidSourceDetail {
+		t.Fatalf("invalid magnet error = %v, want typed CodeInvalidSourceDetail", err)
 	}
 	row, err := m.AddMagnet(magnet(hashA), "")
 	if err != nil {

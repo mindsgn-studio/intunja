@@ -335,6 +335,6 @@ func (a *Desktop) finishTour() {
 	cur.TourSeen = true
 	if err := a.mgr.ApplySettings(cur); err != nil {
 		log.Printf("save tour state: %v", err)
-		a.toast(toastError, locales.ErrorSaveTourProgress(err.Error()))
+		a.toast(toastError, locales.ErrorSaveTourProgress(errorText(err)))
 	}
 }

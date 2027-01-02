@@ -2,6 +2,23 @@
 
 All notable changes to Intunja are documented here.
 
+## [1.1.12] - 2027-01-02
+
+### Fixed
+
+- Removed two unused items in `core/downloads/manager.go` that failed the
+  `golangci-lint` unused check on the GitHub runner.
+
+## [1.1.11] - 2027-01-02
+
+### Added
+
+- Moved the settings store and downloads manager into the shared `core/`
+  module as `core/settings` and `core/downloads`, so the desktop app and
+  the terminal UI can use the same manager. The core packages no longer
+  import the desktop module: they return typed errors, and the desktop UI
+  translates those errors into the app language.
+
 ## [1.1.10] - 2027-01-01
 
 ### Fixed

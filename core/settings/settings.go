@@ -4,14 +4,11 @@ package settings
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
-
-	"github.com/mindsgn-studio/intunja/locales"
 )
 
 // Theme choices.
@@ -93,43 +90,29 @@ func (s Settings) Normalize(downloadDir string) Settings {
 	return s
 }
 
-// Validate reports settings that cannot be applied.
+// Validate reports settings that cannot be applied as a typed *Error.
 func (s Settings) Validate() error {
 	if strings.TrimSpace(s.DownloadDir) == "" {
-		return errors.New(locales.SettingsDownloadDirEmpty())
+		return &Error{Code: CodeDownloadDirEmpty}
 	}
 	if strings.IndexByte(s.DownloadDir, 0) >= 0 {
-		return errors.New(locales.SettingsDownloadDirInvalidChar())
+		return &Error{Code: CodeDownloadDirInvalidChar}
 	}
 	if s.MaxConcurrent < 1 || s.MaxConcurrent > 50 {
-		return errors.New(locales.SettingsMaxConcurrentRange())
+		return &Error{Code: CodeMaxConcurrentRange}
 	}
 	if s.MaxDownloadRateKBps < 0 || s.MaxUploadRateKBps < 0 {
-		return errors.New(locales.SettingsRateLimitsNegative())
+		return &Error{Code: CodeRateLimitsNegative}
 	}
 	if s.IncomingPort < 1 || s.IncomingPort > 65535 {
-		return errors.New(locales.SettingsIncomingPortRange())
+		return &Error{Code: CodeIncomingPortRange}
 	}
 	switch s.Theme {
 	case ThemeSystem, ThemeLight, ThemeDark:
 	default:
-		return errors.New(locales.SettingsUnknownTheme(strconv.Quote(s.Theme)))
+		return &Error{Code: CodeUnknownTheme, Detail: strconv.Quote(s.Theme)}
 	}
 	return nil
-}
-
-// localizedError wraps err with a translated message that keeps err in the
-// error chain.
-type localizedError struct {
-	format func(string) string
-	err    error
-}
-
-func (e localizedError) Error() string { return e.format(e.err.Error()) }
-func (e localizedError) Unwrap() error { return e.err }
-
-func wrapError(format func(string) string, err error) error {
-	return localizedError{format: format, err: err}
 }
 
 // Store is a concurrency-safe settings file.
@@ -146,7 +129,7 @@ func Load(path, downloadDir string) (*Store, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			return nil, wrapError(locales.ErrorReadSettings, err)
+			return nil, wrapError(CodeRead, err)
 		}
 		if err := st.saveLocked(); err != nil {
 			return nil, err
@@ -208,7 +191,7 @@ func (st *Store) Path() string { return st.path }
 
 func (st *Store) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(st.path), 0o755); err != nil {
-		return wrapError(locales.ErrorCreateSettingsDirectory, err)
+		return wrapError(CodeCreateDirectory, err)
 	}
 	data, err := json.MarshalIndent(st.s, "", "  ")
 	if err != nil {
@@ -217,27 +200,27 @@ func (st *Store) saveLocked() error {
 	data = append(data, '\n')
 	tmp, err := os.CreateTemp(filepath.Dir(st.path), ".settings-*.tmp")
 	if err != nil {
-		return wrapError(locales.ErrorWriteSettings, err)
+		return wrapError(CodeWrite, err)
 	}
 	tmpName := tmp.Name()
 	cleanup := func() { _ = os.Remove(tmpName) }
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		cleanup()
-		return wrapError(locales.ErrorWriteSettings, err)
+		return wrapError(CodeWrite, err)
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		cleanup()
-		return wrapError(locales.ErrorSyncSettings, err)
+		return wrapError(CodeSync, err)
 	}
 	if err := tmp.Close(); err != nil {
 		cleanup()
-		return wrapError(locales.ErrorCloseSettings, err)
+		return wrapError(CodeClose, err)
 	}
 	if err := os.Rename(tmpName, st.path); err != nil {
 		cleanup()
-		return wrapError(locales.ErrorReplaceSettings, err)
+		return wrapError(CodeReplace, err)
 	}
 	return nil
 }
