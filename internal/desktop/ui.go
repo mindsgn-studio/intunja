@@ -13,8 +13,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/mindsgn-studio/intunja/internal/downloads"
-	"github.com/mindsgn-studio/intunja/internal/settings"
+	"github.com/mindsgn-studio/intunja/core/downloads"
+	"github.com/mindsgn-studio/intunja/core/settings"
 	"github.com/mindsgn-studio/intunja/locales"
 	"github.com/mindsgn-studio/intunja/resources"
 )
@@ -175,7 +175,7 @@ func (a *Desktop) HandleOpenURL(raw string) {
 		return
 	}
 	if _, err := a.mgr.AddMagnet(raw, ""); err != nil {
-		a.toast(toastError, err.Error())
+		a.toast(toastError, errorText(err))
 		return
 	}
 	a.afterChange()
@@ -199,7 +199,7 @@ func (a *Desktop) HandlePaths(paths []string) {
 			continue
 		}
 		if _, err := a.mgr.AddTorrentFile(path, ""); err != nil {
-			a.toast(toastError, err.Error())
+			a.toast(toastError, errorText(err))
 			continue
 		}
 		a.afterChange()
@@ -227,7 +227,7 @@ func (a *Desktop) submitAdd() {
 		return
 	}
 	if _, err := a.mgr.AddMagnet(raw, strings.TrimSpace(a.addDest.Get())); err != nil {
-		a.toast(toastError, err.Error())
+		a.toast(toastError, errorText(err))
 		return
 	}
 	a.addOpen.Set(false)
@@ -238,7 +238,7 @@ func (a *Desktop) submitAdd() {
 func (a *Desktop) pickAddDestination() {
 	dir, err := a.platform.PickDirectory()
 	if err != nil {
-		a.toast(toastError, locales.ErrorOpenFolderPicker(err.Error()))
+		a.toast(toastError, locales.ErrorOpenFolderPicker(errorText(err)))
 		return
 	}
 	if dir != "" {
@@ -249,14 +249,14 @@ func (a *Desktop) pickAddDestination() {
 func (a *Desktop) addTorrentFile() {
 	path, err := a.platform.PickTorrentFile()
 	if err != nil {
-		a.toast(toastError, locales.ErrorOpenFilePicker(err.Error()))
+		a.toast(toastError, locales.ErrorOpenFilePicker(errorText(err)))
 		return
 	}
 	if path == "" {
 		return
 	}
 	if _, err := a.mgr.AddTorrentFile(path, ""); err != nil {
-		a.toast(toastError, err.Error())
+		a.toast(toastError, errorText(err))
 		return
 	}
 	a.afterChange()
@@ -266,9 +266,9 @@ func (a *Desktop) addTorrentFile() {
 func (a *Desktop) startTorrent(ih string) {
 	if err := a.mgr.Start(ih); err != nil {
 		if errors.Is(err, downloads.ErrQueueFull) {
-			a.toast(toastWarning, err.Error())
+			a.toast(toastWarning, errorText(err))
 		} else {
-			a.toast(toastError, locales.ErrorStartTorrent(err.Error()))
+			a.toast(toastError, locales.ErrorStartTorrent(errorText(err)))
 		}
 		return
 	}
@@ -277,7 +277,7 @@ func (a *Desktop) startTorrent(ih string) {
 
 func (a *Desktop) stopTorrent(ih string) {
 	if err := a.mgr.Stop(ih); err != nil {
-		a.toast(toastError, locales.ErrorPauseTorrent(err.Error()))
+		a.toast(toastError, locales.ErrorPauseTorrent(errorText(err)))
 		return
 	}
 	a.afterChange()
@@ -286,14 +286,14 @@ func (a *Desktop) stopTorrent(ih string) {
 func (a *Desktop) removeTorrent(row downloads.Row) {
 	ok, deleteFiles, err := a.platform.ConfirmRemove(row.Name)
 	if err != nil {
-		a.toast(toastError, locales.ErrorOpenConfirmation(err.Error()))
+		a.toast(toastError, locales.ErrorOpenConfirmation(errorText(err)))
 		return
 	}
 	if !ok {
 		return
 	}
 	if err := a.mgr.Delete(row.InfoHash, deleteFiles); err != nil {
-		a.toast(toastError, locales.ErrorRemoveTorrent(err.Error()))
+		a.toast(toastError, locales.ErrorRemoveTorrent(errorText(err)))
 		return
 	}
 	if a.selected.Get() == row.InfoHash {
@@ -315,14 +315,14 @@ func (a *Desktop) copyMagnet(row downloads.Row) {
 func (a *Desktop) revealTorrent(ih string) {
 	path := a.mgr.RevealTarget(ih)
 	if err := a.platform.Reveal(path); err != nil {
-		a.toast(toastError, locales.ErrorRevealInFileManager(err.Error()))
+		a.toast(toastError, locales.ErrorRevealInFileManager(errorText(err)))
 	}
 }
 
 func (a *Desktop) openFolder(ih string) {
 	path := a.mgr.Destination(ih)
 	if err := a.platform.OpenPath(path); err != nil {
-		a.toast(toastError, locales.ErrorOpenFolder(err.Error()))
+		a.toast(toastError, locales.ErrorOpenFolder(errorText(err)))
 	}
 }
 
@@ -349,7 +349,7 @@ func (a *Desktop) openSettings() {
 func (a *Desktop) pickDownloadDir() {
 	dir, err := a.platform.PickDirectory()
 	if err != nil {
-		a.toast(toastError, locales.ErrorOpenFolderPicker(err.Error()))
+		a.toast(toastError, locales.ErrorOpenFolderPicker(errorText(err)))
 		return
 	}
 	if dir != "" {
@@ -372,12 +372,12 @@ func (a *Desktop) saveSettings() {
 	}
 	down, err := parseNonNeg(locales.DownloadLimitInputLabel, a.setDownRate.Get())
 	if err != nil {
-		a.toast(toastError, err.Error())
+		a.toast(toastError, errorText(err))
 		return
 	}
 	up, err := parseNonNeg(locales.UploadLimitInputLabel, a.setUpRate.Get())
 	if err != nil {
-		a.toast(toastError, err.Error())
+		a.toast(toastError, errorText(err))
 		return
 	}
 	port, err := strconv.Atoi(strings.TrimSpace(a.setPort.Get()))
@@ -403,11 +403,11 @@ func (a *Desktop) saveSettings() {
 	next.Notifications = a.setNotify.Get()
 	next.Theme = a.setTheme.Get()
 	if err := next.Validate(); err != nil {
-		a.toast(toastError, err.Error())
+		a.toast(toastError, errorText(err))
 		return
 	}
 	if err := a.mgr.ApplySettings(next); err != nil {
-		a.toast(toastError, err.Error())
+		a.toast(toastError, errorText(err))
 		return
 	}
 	if err := a.platform.SetStartAtLogin(next.StartAtLogin); err != nil {
@@ -451,7 +451,7 @@ func (a *Desktop) checkForUpdates() {
 		a.post(func() {
 			a.updateChecking.Set(false)
 			if err != nil {
-				a.addToast(ui.Toast{ID: updateToastID, Type: toastError, Title: locales.UpdateCheckFailedTitle(), Description: err.Error(), Timeout: toastLifetime})
+				a.addToast(ui.Toast{ID: updateToastID, Type: toastError, Title: locales.UpdateCheckFailedTitle(), Description: errorText(err), Timeout: toastLifetime})
 				return
 			}
 			if info == nil {
@@ -487,7 +487,7 @@ func (a *Desktop) installUpdate() {
 		a.post(func() {
 			a.updateInstalling.Set(false)
 			if err != nil {
-				a.addToast(ui.Toast{ID: updateToastID, Type: toastError, Title: locales.UpdateFailedTitle(), Description: err.Error(), Timeout: toastLifetime})
+				a.addToast(ui.Toast{ID: updateToastID, Type: toastError, Title: locales.UpdateFailedTitle(), Description: errorText(err), Timeout: toastLifetime})
 				return
 			}
 			a.updateProgress.Set(1)
@@ -499,14 +499,14 @@ func (a *Desktop) installUpdate() {
 
 func (a *Desktop) openReleases() {
 	if err := a.platform.OpenURL("https://github.com/mindsgn-studio/intunja/releases"); err != nil {
-		a.toast(toastError, locales.ErrorOpenReleases(err.Error()))
+		a.toast(toastError, locales.ErrorOpenReleases(errorText(err)))
 	}
 }
 
 func (a *Desktop) openDataFolder() {
 	dir := filepath.Dir(a.mgr.SettingsPath())
 	if err := a.platform.OpenPath(dir); err != nil {
-		a.toast(toastError, locales.ErrorOpenDataFolder(err.Error()))
+		a.toast(toastError, locales.ErrorOpenDataFolder(errorText(err)))
 	}
 }
 
@@ -814,7 +814,7 @@ func (a *Desktop) detailsPanel() {
 					if file.Started {
 						ui.Button(locales.PauseFile()).OnClick(func() {
 							if err := a.mgr.StopFile(ih, file.Path); err != nil {
-								a.toast(toastError, locales.ErrorPauseFile(err.Error()))
+								a.toast(toastError, locales.ErrorPauseFile(errorText(err)))
 								return
 							}
 							a.afterChange()
@@ -822,7 +822,7 @@ func (a *Desktop) detailsPanel() {
 					} else {
 						ui.Button(locales.StartFile()).OnClick(func() {
 							if err := a.mgr.StartFile(ih, file.Path); err != nil {
-								a.toast(toastError, locales.ErrorStartFile(err.Error()))
+								a.toast(toastError, locales.ErrorStartFile(errorText(err)))
 								return
 							}
 							a.afterChange()

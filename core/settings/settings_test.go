@@ -1,10 +1,43 @@
 package settings
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestValidateReturnsTypedErrors(t *testing.T) {
+	base := Defaults(t.TempDir())
+	cases := []struct {
+		name string
+		mod  func(*Settings)
+		code ErrorCode
+	}{
+		{"empty dir", func(s *Settings) { s.DownloadDir = " " }, CodeDownloadDirEmpty},
+		{"nul dir", func(s *Settings) { s.DownloadDir = "a\x00b" }, CodeDownloadDirInvalidChar},
+		{"zero conc", func(s *Settings) { s.MaxConcurrent = 0 }, CodeMaxConcurrentRange},
+		{"negative", func(s *Settings) { s.MaxUploadRateKBps = -1 }, CodeRateLimitsNegative},
+		{"bad port", func(s *Settings) { s.IncomingPort = 70000 }, CodeIncomingPortRange},
+		{"bad theme", func(s *Settings) { s.Theme = "blue" }, CodeUnknownTheme},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := base
+			tc.mod(&s)
+			var e *Error
+			if !errors.As(s.Validate(), &e) {
+				t.Fatalf("Validate() error is not *Error")
+			}
+			if e.Code != tc.code {
+				t.Fatalf("error code = %q, want %q", e.Code, tc.code)
+			}
+			if tc.code == CodeUnknownTheme && e.Detail != `"blue"` {
+				t.Fatalf("theme detail = %q, want quoted theme", e.Detail)
+			}
+		})
+	}
+}
 
 func TestLoadDefaultsAndRoundTrip(t *testing.T) {
 	dir := t.TempDir()
