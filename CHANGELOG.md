@@ -2,6 +2,13 @@
 
 All notable changes to Intunja are documented here.
 
+## [1.1.12] - 2027-01-02
+
+### Fixed
+
+- Removed two unused items in `core/downloads/manager.go` that failed the
+  `golangci-lint` unused check on the GitHub runner.
+
 ## [1.1.11] - 2027-01-02
 
 ### Added

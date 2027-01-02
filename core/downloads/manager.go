@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
@@ -790,18 +789,3 @@ func (m *Manager) ActiveSummary(rows []Row) (down, up float32, active int) {
 	}
 	return down, up, active
 }
-
-// SetQueuedOnly is a test helper that records a queue without touching the
-// engine. It is not used by the desktop app.
-func (m *Manager) queueForTest(hashes ...string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.queued = map[string]bool{}
-	for _, ih := range hashes {
-		m.queued[ih] = true
-	}
-	m.saveQueuedLocked()
-}
-
-// completionTime is kept for deterministic tests of event timestamps.
-var completionTime = time.Now

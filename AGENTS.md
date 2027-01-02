@@ -244,6 +244,8 @@ could not verify.
 - Never commit keys, certificates, passwords, tokens, `.mygo-keys/`,
   `/build/`, `/dist/`, `.mygo` or user data.
 - Keep commits focused on one feature or fix.
+- AI agents must not add co-author trailers or "Generated with" footers to
+  commits. Write the commit message only.
 - Do not push to `main` directly during feature work; push the feature
   branch.
 - Do not add generated build output.
