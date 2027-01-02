@@ -1,12 +1,17 @@
 package cmd
 
 import (
+	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/mindsgn-studio/intunja/core/downloads"
+	"github.com/mindsgn-studio/intunja/core/settings"
 )
 
 func tickedModel(t *testing.T, fake *fakeEngine) Model {
@@ -48,7 +53,7 @@ func TestViewsRender(t *testing.T) {
 }
 
 func TestEmptyMainViewAndQuit(t *testing.T) {
-	m := NewModel(&fakeEngine{torrents: nil})
+	m := NewModel(newFakeEngine())
 	m = updateModel(t, m, tickMsg{})
 	if out := m.View(); !strings.Contains(out, "No active torrents") {
 		t.Errorf("empty view:\n%s", out)
@@ -184,14 +189,153 @@ func TestUpdateWindowSizeAndTyping(t *testing.T) {
 	}
 }
 
-func TestRunRejectsBadConfig(t *testing.T) {
+func TestRunRejectsLockedDataDir(t *testing.T) {
 	dir := t.TempDir()
-	bad := filepath.Join(dir, "bad.json")
-	if err := os.WriteFile(bad, []byte("{nope"), 0o644); err != nil {
+	configPath := filepath.Join(dir, "config.json")
+	m, err := downloads.New(downloads.Config{
+		SettingsPath: configPath,
+		DBPath:       filepath.Join(dir, "intunja.db"),
+		TorrentDir:   filepath.Join(dir, "torrents"),
+		DownloadDir:  filepath.Join(dir, "downloads"),
+		LoopbackOnly: true,
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Run(bad, "test"); err == nil {
-		t.Fatal("Run with invalid config should error before starting the TUI")
+	defer func() { _ = m.Close() }()
+	if err := Run(configPath, "test"); err == nil {
+		t.Fatal("Run with a locked data directory should error before starting the TUI")
+	}
+}
+
+// TestTUIWithSharedManager drives the model against the real shared manager:
+// queue limit, pause promoting the next torrent, duplicate add and delete.
+func TestTUIWithSharedManager(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	s := settings.Defaults(filepath.Join(dir, "downloads"))
+	s.IncomingPort = port
+	s.MaxConcurrent = 1
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr, err := downloads.New(downloads.Config{
+		SettingsPath: configPath,
+		DBPath:       filepath.Join(dir, "intunja.db"),
+		TorrentDir:   filepath.Join(dir, "torrents"),
+		DownloadDir:  filepath.Join(dir, "downloads"),
+		LoopbackOnly: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = mgr.Close() }()
+
+	m := newModel(mgr, "test")
+	m = updateModel(t, m, tickMsg{})
+	if out := m.View(); !strings.Contains(out, "No active torrents") {
+		t.Fatalf("empty view:\n%s", out)
+	}
+
+	hash1 := strings.Repeat("1", 40)
+	hash2 := strings.Repeat("2", 40)
+	submit := func(m Model, uri string) Model {
+		m = updateModel(t, m, keyMsg("m"))
+		m.textInput.SetValue(uri)
+		return updateModel(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	}
+	mag := func(hash string) string { return "magnet:?xt=urn:btih:" + hash }
+
+	m = submit(m, mag(hash1))
+	m = submit(m, mag(hash2))
+
+	rows, _ := mgr.Poll()
+	byHash := map[string]downloads.Row{}
+	for _, r := range rows {
+		byHash[r.InfoHash] = r
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(rows))
+	}
+	if !byHash[hash1].Started || byHash[hash1].Queued {
+		t.Fatalf("first torrent should be active: %+v", byHash[hash1])
+	}
+	if byHash[hash2].Started || !byHash[hash2].Queued || byHash[hash2].Status != downloads.StatusQueued {
+		t.Fatalf("second torrent should be queued: %+v", byHash[hash2])
+	}
+	if out := m.View(); !strings.Contains(out, "Queued") || !strings.Contains(out, "infohash:1111") || !strings.Contains(out, "infohash:2222") {
+		t.Fatalf("main view missing torrents/status:\n%s", out)
+	}
+
+	// Duplicate add stays in input mode with an error.
+	m = submit(m, mag(hash1))
+	if !m.inputMode {
+		t.Error("duplicate magnet should keep input mode open")
+	}
+	if !strings.Contains(m.statusMsg, "already") {
+		t.Errorf("duplicate status = %q, want translated duplicate message", m.statusMsg)
+	}
+	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyEscape})
+
+	// Pausing the active torrent promotes the queued one (FIFO).
+	m = updateModel(t, m, keyMsg("p"))
+	rows, _ = mgr.Poll()
+	byHash = map[string]downloads.Row{}
+	for _, r := range rows {
+		byHash[r.InfoHash] = r
+	}
+	if byHash[hash1].Started {
+		t.Fatalf("paused torrent still active: %+v", byHash[hash1])
+	}
+	if !byHash[hash2].Started || byHash[hash2].Queued {
+		t.Fatalf("queued torrent not promoted after pause: %+v", byHash[hash2])
+	}
+
+	// Details and settings views render shared manager data.
+	m = updateModel(t, m, keyMsg("enter"))
+	if out := m.View(); !strings.Contains(out, "Torrent Details") || !strings.Contains(out, "Destination") {
+		t.Fatalf("details view:\n%s", out)
+	}
+	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyEscape})
+	m = updateModel(t, m, keyMsg("c"))
+	if out := m.View(); !strings.Contains(out, s.DownloadDir) {
+		t.Fatalf("settings view missing download dir:\n%s", out)
+	}
+	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyEscape})
+
+	// Delete the first torrent after confirmation.
+	m = updateModel(t, m, keyMsg("up")) // select first torrent
+	m = updateModel(t, m, keyMsg("d"))
+	m = updateModel(t, m, keyMsg("d"))
+	if rows, _ := mgr.Poll(); len(rows) != 1 {
+		t.Fatalf("rows after delete = %d, want 1", len(rows))
+	}
+
+	// The re-added torrent waits behind the active one because the limit is 1.
+	m = submit(m, mag(hash1))
+	if m.inputMode {
+		t.Error("re-adding a deleted torrent should succeed")
+	}
+	rows, _ = mgr.Poll()
+	byHash = map[string]downloads.Row{}
+	for _, r := range rows {
+		byHash[r.InfoHash] = r
+	}
+	if byHash[hash1].Started || !byHash[hash1].Queued {
+		t.Fatalf("re-added torrent should be queued behind the active one: %+v", byHash[hash1])
 	}
 }
 

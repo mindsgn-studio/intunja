@@ -1,43 +1,150 @@
 package cmd
 
 import (
+	"os"
+	"sort"
+	"strings"
 	"testing"
 
-	"github.com/anacrolix/torrent"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/mindsgn-studio/intunja/core/downloads"
 	"github.com/mindsgn-studio/intunja/core/engine"
+	"github.com/mindsgn-studio/intunja/core/settings"
 )
 
+// fakeEngine is a small fake of the shared downloads manager used by model
+// unit tests. It records actions and keeps the rows the TUI polls.
 type fakeEngine struct {
-	torrents    map[string]*engine.Torrent
+	rows        map[string]*downloads.Row
 	started     []string
 	stopped     []string
 	deleted     []string
 	magnet      string
 	torrentFile string
+	settings    settings.Settings
 }
 
-func (f *fakeEngine) Config() engine.Config                   { return engine.Config{} }
-func (f *fakeEngine) Configure(engine.Config) error           { return nil }
-func (f *fakeEngine) NewMagnet(s string) error                { f.magnet = s; return nil }
-func (f *fakeEngine) NewTorrentFile(s string) error           { f.torrentFile = s; return nil }
-func (f *fakeEngine) NewTorrent(*torrent.TorrentSpec) error   { return nil }
-func (f *fakeEngine) GetTorrents() map[string]*engine.Torrent { return f.torrents }
-func (f *fakeEngine) StartTorrent(ih string) error            { f.started = append(f.started, ih); return nil }
-func (f *fakeEngine) StopTorrent(ih string) error             { f.stopped = append(f.stopped, ih); return nil }
-func (f *fakeEngine) DeleteTorrent(ih string) error           { f.deleted = append(f.deleted, ih); return nil }
-func (f *fakeEngine) StartFile(string, string) error          { return nil }
-func (f *fakeEngine) StopFile(string, string) error           { return nil }
-func (f *fakeEngine) AttachPersister(*engine.Persister)       {}
-func (f *fakeEngine) DetachPersister()                        {}
-func (f *fakeEngine) RehydrateFromPersister()                 {}
+func newFakeEngine() *fakeEngine {
+	return &fakeEngine{
+		rows:     map[string]*downloads.Row{},
+		settings: settings.Defaults("/tmp/intunja-downloads"),
+	}
+}
+
+func (f *fakeEngine) Poll() ([]downloads.Row, []downloads.Event) {
+	rows := make([]downloads.Row, 0, len(f.rows))
+	for _, r := range f.rows {
+		rows = append(rows, *r)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		a, b := strings.ToLower(rows[i].Name), strings.ToLower(rows[j].Name)
+		if a == b {
+			return rows[i].InfoHash < rows[j].InfoHash
+		}
+		return a < b
+	})
+	return rows, nil
+}
+
+func (f *fakeEngine) Settings() settings.Settings { return f.settings }
+
+func (f *fakeEngine) AddMagnet(rawURI, destination string) (downloads.Row, error) {
+	clean, _, err := engine.SanitizeMagnet(rawURI)
+	if err != nil {
+		return downloads.Row{}, &downloads.Error{Code: downloads.CodeInvalidSourceDetail, Detail: err.Error()}
+	}
+	f.magnet = clean
+	ih := strings.ToUpper(strings.TrimPrefix(clean, "magnet:?xt=urn:btih:"))
+	ih = strings.ToLower(ih)
+	if len(ih) > 40 {
+		ih = ih[:40]
+	}
+	r := downloads.Row{
+		InfoHash:    ih,
+		Name:        clean,
+		Destination: destination,
+		Status:      downloads.StatusDownloading,
+		Started:     true,
+	}
+	f.rows[ih] = &r
+	return r, nil
+}
+
+func (f *fakeEngine) AddTorrentFile(path, destination string) (downloads.Row, error) {
+	if _, err := os.Stat(path); err != nil {
+		return downloads.Row{}, &downloads.Error{Code: downloads.CodeInvalidSourceNoFile, Err: err}
+	}
+	f.torrentFile = path
+	ih := "cccccccccccccccccccccccccccccccccccccccc"
+	r := downloads.Row{
+		InfoHash:    ih,
+		Name:        "torrent-file",
+		Destination: destination,
+		Status:      downloads.StatusDownloading,
+		Started:     true,
+	}
+	f.rows[ih] = &r
+	return r, nil
+}
+
+func (f *fakeEngine) Start(ih string) error {
+	r, ok := f.rows[ih]
+	if !ok {
+		return downloads.ErrNotFound
+	}
+	f.started = append(f.started, ih)
+	r.Started = true
+	r.Queued = false
+	r.Status = downloads.StatusDownloading
+	return nil
+}
+
+func (f *fakeEngine) Stop(ih string) error {
+	r, ok := f.rows[ih]
+	if !ok {
+		return downloads.ErrNotFound
+	}
+	f.stopped = append(f.stopped, ih)
+	r.Started = false
+	r.Status = downloads.StatusPaused
+	return nil
+}
+
+func (f *fakeEngine) Delete(ih string, deleteFiles bool) error {
+	if _, ok := f.rows[ih]; !ok {
+		return downloads.ErrNotFound
+	}
+	f.deleted = append(f.deleted, ih)
+	delete(f.rows, ih)
+	return nil
+}
+
+func (f *fakeEngine) Destination(ih string) string {
+	if r, ok := f.rows[ih]; ok {
+		return r.Destination
+	}
+	return ""
+}
+
+func (f *fakeEngine) Magnet(ih string) string {
+	if r, ok := f.rows[ih]; ok {
+		return r.Magnet
+	}
+	return ""
+}
 
 func twoTorrentFake() *fakeEngine {
-	return &fakeEngine{torrents: map[string]*engine.Torrent{
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {InfoHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Name: "alpha", Loaded: true, Percent: 10},
-		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {InfoHash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Name: "beta", Loaded: true, Percent: 20},
-	}}
+	f := newFakeEngine()
+	f.rows["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] = &downloads.Row{
+		InfoHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Name: "alpha", Loaded: true, Percent: 10,
+		Status: downloads.StatusDownloading, Started: true,
+	}
+	f.rows["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"] = &downloads.Row{
+		InfoHash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Name: "beta", Loaded: true, Percent: 20,
+		Status: downloads.StatusDownloading, Started: true,
+	}
+	return f
 }
 
 func keyMsg(s string) tea.KeyMsg {

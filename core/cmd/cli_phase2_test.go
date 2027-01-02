@@ -1,68 +1,109 @@
 package cmd
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/mindsgn-studio/intunja/core/engine"
+	"github.com/mindsgn-studio/intunja/core/settings"
 )
 
-func TestLoadConfigDefaultsAndSaves(t *testing.T) {
+func TestMigrateLegacyConfig(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "sub", "config.json") // dir does not exist yet
-	cfg, err := loadConfig(path)
+	path := filepath.Join(dir, "config.json")
+	legacy := `{
+  "AutoStart": true,
+  "DownloadDirectory": "/tmp/old-downloads",
+  "EnableUpload": true,
+  "EnableSeeding": false,
+  "IncomingPort": 54321,
+  "TorrentStoreDirectory": "/tmp/old-store",
+  "MaxDownloadRate": 65536,
+  "MaxUploadRate": 2048
+}`
+	if err := os.WriteFile(path, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateLegacyConfig(path); err != nil {
+		t.Fatal(err)
+	}
+	st, err := settings.Load(path, "/tmp/default")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.IncomingPort == 0 || cfg.DownloadDirectory == "" {
-		t.Fatalf("defaults not applied: %+v", cfg)
+	s := st.Get()
+	if s.DownloadDir != "/tmp/old-downloads" {
+		t.Errorf("DownloadDir = %q, want /tmp/old-downloads", s.DownloadDir)
 	}
-	if !filepath.IsAbs(cfg.DownloadDirectory) {
-		t.Fatalf("default DownloadDirectory = %q, want absolute per-user path", cfg.DownloadDirectory)
+	if s.IncomingPort != 54321 {
+		t.Errorf("IncomingPort = %d, want 54321", s.IncomingPort)
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("config was not saved to %s: %v", path, err)
+	if s.EnableSeeding {
+		t.Error("EnableSeeding = true, want false")
 	}
-	// Round trip: loading the saved file yields the same config.
-	cfg2, err := loadConfig(path)
+	if s.MaxDownloadRateKBps != 64 || s.MaxUploadRateKBps != 2 {
+		t.Errorf("rates = %d/%d KBps, want 64/2", s.MaxDownloadRateKBps, s.MaxUploadRateKBps)
+	}
+	// The file is now in settings format, not legacy format.
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg2 != cfg {
-		t.Fatalf("round trip mismatch:\nfirst:  %+v\nsecond: %+v", cfg, cfg2)
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := probe["DownloadDirectory"]; ok {
+		t.Error("legacy key still present after migration")
+	}
+	if _, ok := probe["downloadDir"]; !ok {
+		t.Error("migrated file missing downloadDir key")
+	}
+	// Running migration again is a no-op and keeps the values.
+	if err := migrateLegacyConfig(path); err != nil {
+		t.Fatal(err)
+	}
+	s2 := st.Get()
+	if s2.DownloadDir != "/tmp/old-downloads" || s2.IncomingPort != 54321 {
+		t.Errorf("second migration changed settings: %+v", s2)
 	}
 }
 
-func TestLoadConfigExistingAndInvalid(t *testing.T) {
+func TestMigrateLegacyConfigLeavesCorruptFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
-	good := `{"AutoStart":false,"DisableEncryption":true,"DownloadDirectory":"/tmp/mydl","EnableUpload":false,"EnableSeeding":false,"IncomingPort":12345,"TorrentStoreDirectory":"/tmp/mystore"}`
-	if err := os.WriteFile(path, []byte(good), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := loadConfig(path)
+	if err := migrateLegacyConfig(path); err != nil {
+		t.Fatalf("corrupt file should be left for settings recovery, got %v", err)
+	}
+	raw, _ := os.ReadFile(path)
+	if string(raw) != "{not json" {
+		t.Fatalf("corrupt file was modified: %q", raw)
+	}
+	// The shared settings loader recovers it instead of failing startup.
+	st, err := settings.Load(path, "/tmp/default")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("settings.Load after corrupt file: %v", err)
 	}
-	if cfg.IncomingPort != 12345 || cfg.DownloadDirectory != "/tmp/mydl" || !cfg.DisableEncryption || cfg.TorrentStoreDirectory != "/tmp/mystore" {
-		t.Fatalf("existing config not honored: %+v", cfg)
+	if st.Get().DownloadDir == "" {
+		t.Error("settings.Load did not fall back to defaults")
 	}
+	if _, err := os.Stat(path + ".corrupt"); err != nil {
+		t.Errorf("corrupt copy missing: %v", err)
+	}
+}
 
-	bad := filepath.Join(dir, "bad.json")
-	if err := os.WriteFile(bad, []byte("{not json"), 0o644); err != nil {
+func TestMigrateLegacyConfigRejectsInvalidValues(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"IncomingPort":70000,"DownloadDirectory":"/tmp/x"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadConfig(bad); err == nil {
-		t.Fatal("invalid JSON config: want error, got nil")
-	}
-
-	badPort := filepath.Join(dir, "badport.json")
-	if err := os.WriteFile(badPort, []byte(`{"IncomingPort":70000,"DownloadDirectory":"/tmp/x"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := loadConfig(badPort); err == nil {
+	if err := migrateLegacyConfig(path); err == nil {
 		t.Fatal("out-of-range port: want validation error, got nil")
 	}
 }
@@ -117,5 +158,3 @@ func TestTextInputLimitRaised(t *testing.T) {
 		t.Fatalf("input truncated to %d chars", len(m.textInput.Value()))
 	}
 }
-
-var _ = engine.Config{}

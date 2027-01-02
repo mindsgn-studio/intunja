@@ -2,6 +2,24 @@
 
 All notable changes to Intunja are documented here.
 
+## [1.2.0] - 2027-01-02
+
+### Added
+
+- The terminal UI now runs on the shared `core/downloads` manager and
+  `core/settings` store. It gets the persistent download queue with its
+  concurrent limit and FIFO promotion, completed downloads freeing a slot,
+  the data-directory lock and typed error messages, in line with the
+  desktop app.
+- Old terminal `config.json` files in the engine format migrate
+  automatically to the shared settings format, keeping the download
+  directory, incoming port, seeding option and rate limits. A corrupt
+  config file is recovered with a `.corrupt` copy instead of blocking
+  startup.
+- Torrent details in the terminal UI show the destination, peers, seeders
+  and upload rate. The configuration view shows the concurrent limit and
+  rate limits, and a completed download shows a status message.
+
 ## [1.1.13] - 2027-01-02
 
 ### Fixed
