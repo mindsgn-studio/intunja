@@ -6,9 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/mindsgn-studio/intunja/core/engine"
+	"github.com/mindsgn-studio/intunja/core/settings"
 )
 
 // userPaths resolves where Intunja keeps its per-user state. Everything is
@@ -58,6 +58,9 @@ func defaultDownloadDir() string {
 	return filepath.Join(dir, "intunja", "downloads")
 }
 
+// defaultConfig returns the old engine-style configuration used by releases
+// before the TUI switched to the shared settings store. It is kept to read
+// and migrate that file and for the legacy database path.
 func defaultConfig(paths userPaths) engine.Config {
 	return engine.Config{
 		AutoStart:             true,
@@ -70,113 +73,89 @@ func defaultConfig(paths userPaths) engine.Config {
 	}
 }
 
-// ensureDownloadDir creates dir when missing and verifies it is a
-// writable directory, so a deleted folder whose parent still exists is
-// recreated while an uncreatable or read-only one is reported.
-func ensureDownloadDir(dir string) error {
-	if strings.TrimSpace(dir) == "" {
-		return fmt.Errorf("download directory is empty")
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	info, err := os.Stat(dir)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("%s is not a directory", dir)
-	}
-	probe, err := os.CreateTemp(dir, ".intunja-write-test-*")
-	if err != nil {
-		return err
-	}
-	name := probe.Name()
-	if err := probe.Close(); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	return os.Remove(name)
+// legacyConfigKeys are the JSON keys written by the old engine.Config file.
+var legacyConfigKeys = []string{
+	"DownloadDirectory",
+	"IncomingPort",
+	"TorrentStoreDirectory",
+	"EnableSeeding",
+	"MaxDownloadRate",
+	"MaxUploadRate",
+	"AutoStart",
 }
 
-// usableDownloadDir returns the first usable directory among preferred and
-// fallbacks, creating it when needed. Duplicates are tried only once.
-func usableDownloadDir(preferred string, fallbacks []string) (string, error) {
-	seen := map[string]bool{}
-	var lastErr error
-	for _, dir := range append([]string{preferred}, fallbacks...) {
-		dir = strings.TrimSpace(dir)
-		if dir == "" {
-			continue
-		}
-		if key := filepath.Clean(dir); !seen[key] {
-			seen[key] = true
-		} else {
-			continue
-		}
-		if err := ensureDownloadDir(dir); err != nil {
-			lastErr = err
-			continue
-		}
-		return dir, nil
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("no download directory configured")
-	}
-	return "", lastErr
-}
-
-// loadConfig reads config from path, filling defaults for missing/empty
-// fields, validating the result, and saving the normalized config back so
-// users can discover and edit it. A missing file is created with defaults.
-func loadConfig(path string) (engine.Config, error) {
-	paths := resolvePaths(path)
-	cfg := defaultConfig(paths)
-
-	data, err := os.ReadFile(path)
+// migrateLegacyConfig converts a pre-Phase-3 engine.Config JSON file at path
+// into the shared settings format. The old file is read with the same
+// defaults and validation as before; an absent, already-migrated or corrupt
+// file is left for the shared settings loader (which creates defaults or
+// keeps a .corrupt copy).
+func migrateLegacyConfig(path string) error {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			if serr := saveConfig(path, cfg); serr != nil {
-				return cfg, fmt.Errorf("create default config: %w", serr)
-			}
-			return cfg, nil
+			return nil
 		}
-		return cfg, fmt.Errorf("read config: %w", err)
+		return fmt.Errorf("read legacy config: %w", err)
 	}
-	// Unmarshal over the defaults: absent fields keep default values,
-	// explicitly-set false/0 values in the file win.
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return cfg, fmt.Errorf("parse config %s: %w", path, err)
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil
 	}
-	def := defaultConfig(paths)
+	legacy := false
+	for _, key := range legacyConfigKeys {
+		if _, ok := probe[key]; ok {
+			legacy = true
+			break
+		}
+	}
+	if !legacy {
+		return nil
+	}
+	paths := resolvePaths(path)
+	cfg := defaultConfig(paths)
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return fmt.Errorf("parse legacy config %s: %w", path, err)
+	}
 	if cfg.DownloadDirectory == "" {
-		cfg.DownloadDirectory = def.DownloadDirectory
+		cfg.DownloadDirectory = paths.DownloadDirectory
 	}
 	if cfg.TorrentStoreDirectory == "" {
-		cfg.TorrentStoreDirectory = def.TorrentStoreDirectory
+		cfg.TorrentStoreDirectory = paths.TorrentStoreDir
 	}
 	if err := cfg.Validate(); err != nil {
-		return cfg, fmt.Errorf("invalid config %s: %w", path, err)
+		return fmt.Errorf("invalid legacy config %s: %w", path, err)
 	}
-	if err := saveConfig(path, cfg); err != nil {
-		return cfg, fmt.Errorf("save config: %w", err)
+	s := settings.Defaults(cfg.DownloadDirectory)
+	s.IncomingPort = cfg.IncomingPort
+	s.EnableSeeding = cfg.EnableSeeding
+	s.MaxDownloadRateKBps = cfg.MaxDownloadRate / 1024
+	s.MaxUploadRateKBps = cfg.MaxUploadRate / 1024
+	if err := s.Validate(); err != nil {
+		return fmt.Errorf("migrate config %s: %w", path, err)
 	}
-	return cfg, nil
+	if err := saveSettingsFile(path, s); err != nil {
+		return fmt.Errorf("save migrated config: %w", err)
+	}
+	return nil
 }
 
-func saveConfig(path string, cfg engine.Config) error {
+func saveSettingsFile(path string, s settings.Settings) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // migrateLegacyDB copies a pre-Phase-2 database (./downloads/intunja.db

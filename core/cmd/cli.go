@@ -2,10 +2,8 @@ package cmd
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -17,7 +15,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
 
+	"github.com/mindsgn-studio/intunja/core/downloads"
 	"github.com/mindsgn-studio/intunja/core/engine"
+	"github.com/mindsgn-studio/intunja/core/settings"
 )
 
 // View types
@@ -33,10 +33,24 @@ const (
 // defaultVersion is shown when the binary was built without -ldflags.
 const defaultVersion = "v0.0.0-dev"
 
+// torrentBackend is the part of the shared downloads manager the TUI needs.
+// *downloads.Manager implements it; tests use a small fake.
+type torrentBackend interface {
+	Poll() ([]downloads.Row, []downloads.Event)
+	Settings() settings.Settings
+	AddMagnet(rawURI, destination string) (downloads.Row, error)
+	AddTorrentFile(path, destination string) (downloads.Row, error)
+	Start(ih string) error
+	Stop(ih string) error
+	Delete(ih string, deleteFiles bool) error
+	Destination(ih string) string
+	Magnet(ih string) string
+}
+
 // Model represents the CLI application state
 type Model struct {
-	// Engine
-	engine engine.EngineInterface
+	// Shared downloads manager (settings, queue, engine, persistence).
+	backend torrentBackend
 
 	// version is injected at build time and shown in the title.
 	version string
@@ -47,7 +61,8 @@ type Model struct {
 	height      int
 
 	// Torrent list
-	torrents      map[string]*engine.Torrent
+	rows          []downloads.Row
+	rowByHash     map[string]downloads.Row
 	selectedIdx   int
 	selectedInfo  string   // Track selected torrent by info hash
 	torrentKeys   []string // Ordered list of info hashes
@@ -109,12 +124,12 @@ func defaultStyles() Styles {
 	}
 }
 
-// NewModel creates a new CLI model using the development version.
-func NewModel(e engine.EngineInterface) Model {
-	return newModel(e, defaultVersion)
+// NewModel creates a new CLI model backed by the shared downloads manager.
+func NewModel(b torrentBackend) Model {
+	return newModel(b, defaultVersion)
 }
 
-func newModel(e engine.EngineInterface, version string) Model {
+func newModel(b torrentBackend, version string) Model {
 	if version == "" {
 		version = defaultVersion
 	}
@@ -124,7 +139,7 @@ func newModel(e engine.EngineInterface, version string) Model {
 		{Title: "Progress", Width: 10},
 		{Title: "Size", Width: 12},
 		{Title: "Down", Width: 12},
-		{Title: "Status", Width: 10},
+		{Title: "Status", Width: 18},
 	}
 
 	t := table.New(
@@ -159,10 +174,10 @@ func newModel(e engine.EngineInterface, version string) Model {
 	ti.Width = 80
 
 	return Model{
-		engine:      e,
+		backend:     b,
 		version:     version,
 		currentView: viewMain,
-		torrents:    make(map[string]*engine.Torrent),
+		rowByHash:   map[string]downloads.Row{},
 		mainTable:   t,
 		progressBar: prog,
 		textInput:   ti,
@@ -249,12 +264,24 @@ func (m Model) View() string {
 func (m Model) renderMainView() string {
 	title := m.styles.Title.Render("🌊 Intunja: " + m.version)
 
-	config := m.engine.Config()
+	s := m.backend.Settings()
+	var down, up float32
+	active := 0
+	for _, r := range m.rows {
+		if r.Started && !r.Queued {
+			active++
+			down += r.DownloadRate
+			up += r.UploadRate
+		}
+	}
 	subtitle := m.styles.Subtitle.Render(fmt.Sprintf(
-		"Active: %d torrents | Download Dir: %s | Port: %d",
-		len(m.torrents),
-		config.DownloadDirectory,
-		config.IncomingPort,
+		"Active: %d/%d | Down: %s/s | Up: %s/s | Download Dir: %s | Port: %d",
+		active,
+		s.MaxConcurrent,
+		formatBytes(int64(down)),
+		formatBytes(int64(up)),
+		s.DownloadDir,
+		s.IncomingPort,
 	))
 
 	rows := m.buildRows()
@@ -298,14 +325,18 @@ func (m Model) renderDetailsView() string {
 	}
 
 	key := m.torrentKeys[m.selectedIdx]
-	t := m.torrents[key]
+	t, ok := m.rowByHash[key]
 
 	// Check if torrent still exists
-	if t == nil {
+	if !ok {
 		return m.styles.Error.Render("Torrent no longer exists\n\nPress [Esc] to go back")
 	}
 
-	title := m.styles.Title.Render("Torrent Details: " + sanitizeText(t.Name))
+	name := t.Name
+	if name == "" {
+		name = t.InfoHash
+	}
+	title := m.styles.Title.Render("Torrent Details: " + sanitizeText(name))
 
 	info := lipgloss.JoinVertical(
 		lipgloss.Left,
@@ -314,7 +345,10 @@ func (m Model) renderDetailsView() string {
 		fmt.Sprintf("Size: %s", formatBytes(t.Size)),
 		fmt.Sprintf("Downloaded: %s", formatBytes(t.Downloaded)),
 		fmt.Sprintf("Download Rate: %s/s", formatBytes(int64(t.DownloadRate))),
-		fmt.Sprintf("Status: %s", map[bool]string{true: "Active", false: "Stopped"}[t.Started]),
+		fmt.Sprintf("Upload Rate: %s/s", formatBytes(int64(t.UploadRate))),
+		fmt.Sprintf("Peers: %d (seeders: %d)", t.Peers, t.Seeders),
+		fmt.Sprintf("Status: %s", t.Status),
+		fmt.Sprintf("Destination: %s", m.backend.Destination(t.InfoHash)),
 		"",
 		fmt.Sprintf("Files: %d", len(t.Files)),
 	)
@@ -327,12 +361,10 @@ func (m Model) renderDetailsView() string {
 				info += fmt.Sprintf("  ... and %d more files\n", len(t.Files)-10)
 				break
 			}
-			if f != nil {
-				info += fmt.Sprintf("  [%.0f%%] %s (%s)\n",
-					f.Percent,
-					truncate(filepath.Base(f.Path), 60),
-					formatBytes(f.Size))
-			}
+			info += fmt.Sprintf("  [%.0f%%] %s (%s)\n",
+				f.Percent,
+				truncate(filepath.Base(f.Path), 60),
+				formatBytes(f.Size))
 		}
 	}
 
@@ -348,20 +380,20 @@ func (m Model) renderDetailsView() string {
 	)
 }
 
-// renderSettingsView shows configuration
+// renderSettingsView shows configuration from the shared settings store
 func (m Model) renderSettingsView() string {
 	title := m.styles.Title.Render("⚙️  Configuration")
 
-	config := m.engine.Config()
+	s := m.backend.Settings()
 
-	settings := lipgloss.JoinVertical(
+	settingsView := lipgloss.JoinVertical(
 		lipgloss.Left,
-		fmt.Sprintf("Download Directory: %s", config.DownloadDirectory),
-		fmt.Sprintf("Incoming Port: %d", config.IncomingPort),
-		fmt.Sprintf("Upload Enabled: %t", config.EnableUpload),
-		fmt.Sprintf("Seeding Enabled: %t", config.EnableSeeding),
-		fmt.Sprintf("Auto Start: %t", config.AutoStart),
-		fmt.Sprintf("Encryption: %s", map[bool]string{true: "Disabled", false: "Enabled"}[config.DisableEncryption]),
+		fmt.Sprintf("Download Directory: %s", s.DownloadDir),
+		fmt.Sprintf("Incoming Port: %d", s.IncomingPort),
+		fmt.Sprintf("Seeding Enabled: %t", s.EnableSeeding),
+		fmt.Sprintf("Max Concurrent Downloads: %d", s.MaxConcurrent),
+		fmt.Sprintf("Max Download Rate: %d KB/s", s.MaxDownloadRateKBps),
+		fmt.Sprintf("Max Upload Rate: %d KB/s", s.MaxUploadRateKBps),
 	)
 
 	help := m.styles.Help.Render("[esc] Back")
@@ -370,7 +402,7 @@ func (m Model) renderSettingsView() string {
 		lipgloss.Left,
 		title,
 		"",
-		settings,
+		settingsView,
 		"",
 		help,
 	)
@@ -461,64 +493,54 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case "s":
 		// Start torrent
-		if len(m.torrentKeys) > 0 && m.selectedIdx >= 0 && m.selectedIdx < len(m.torrentKeys) {
-			key := m.torrentKeys[m.selectedIdx]
-			t := m.torrents[key]
-			if t != nil {
-				if err := m.engine.StartTorrent(key); err != nil {
-					m.statusMsg = fmt.Sprintf("Error: %v", err)
-					m.statusStyle = m.styles.Error
-				} else {
-					m.statusMsg = fmt.Sprintf("Started: %s", truncate(t.Name, 40))
-					m.statusStyle = m.styles.Success
-				}
+		if row, ok := m.selectedRow(); ok {
+			if err := m.backend.Start(row.InfoHash); err != nil {
+				m.statusMsg = "Cannot start: " + errorText(err)
+				m.statusStyle = m.styles.Error
+			} else {
+				m.statusMsg = fmt.Sprintf("Started: %s", truncate(row.Name, 40))
+				m.statusStyle = m.styles.Success
 			}
+			m.updateTorrentStats()
 		}
 		return m, nil
 
 	case "p":
 		// Pause torrent
-		if len(m.torrentKeys) > 0 && m.selectedIdx >= 0 && m.selectedIdx < len(m.torrentKeys) {
-			key := m.torrentKeys[m.selectedIdx]
-			t := m.torrents[key]
-			if t != nil {
-				if err := m.engine.StopTorrent(key); err != nil {
-					m.statusMsg = fmt.Sprintf("Error: %v", err)
-					m.statusStyle = m.styles.Error
-				} else {
-					m.statusMsg = fmt.Sprintf("Paused: %s", truncate(t.Name, 40))
-					m.statusStyle = m.styles.Success
-				}
+		if row, ok := m.selectedRow(); ok {
+			if err := m.backend.Stop(row.InfoHash); err != nil {
+				m.statusMsg = "Cannot pause: " + errorText(err)
+				m.statusStyle = m.styles.Error
+			} else {
+				m.statusMsg = fmt.Sprintf("Paused: %s", truncate(row.Name, 40))
+				m.statusStyle = m.styles.Success
 			}
+			m.updateTorrentStats()
 		}
 		return m, nil
 
 	case "d":
 		// Delete torrent, but only after a confirming second press on the
 		// same selected torrent.
-		if len(m.torrentKeys) > 0 && m.selectedIdx >= 0 && m.selectedIdx < len(m.torrentKeys) {
-			key := m.torrentKeys[m.selectedIdx]
-			t := m.torrents[key]
-			if t != nil {
-				if m.pendingDelete != key {
-					m.pendingDelete = key
-					m.statusMsg = fmt.Sprintf("Press d again to delete %q (any other key cancels)", truncate(t.Name, 40))
-					m.statusStyle = m.styles.Error
-					return m, nil
-				}
-				m.pendingDelete = ""
-				torrentName := t.Name
-				if err := m.engine.DeleteTorrent(key); err != nil {
-					m.statusMsg = fmt.Sprintf("Error deleting torrent: %v", err)
-					m.statusStyle = m.styles.Error
-				} else {
-					m.statusMsg = fmt.Sprintf("Deleted: %s", truncate(torrentName, 40))
-					m.statusStyle = m.styles.Success
-
-					// Force immediate update to refresh torrent list
-					m.updateTorrentStats()
-				}
+		if row, ok := m.selectedRow(); ok {
+			key := row.InfoHash
+			if m.pendingDelete != key {
+				m.pendingDelete = key
+				m.statusMsg = fmt.Sprintf("Press d again to delete %q (any other key cancels)", truncate(row.Name, 40))
+				m.statusStyle = m.styles.Error
+				return m, nil
 			}
+			m.pendingDelete = ""
+			torrentName := row.Name
+			if err := m.backend.Delete(key, false); err != nil {
+				m.statusMsg = "Error deleting torrent: " + errorText(err)
+				m.statusStyle = m.styles.Error
+			} else {
+				m.statusMsg = fmt.Sprintf("Deleted: %s", truncate(torrentName, 40))
+				m.statusStyle = m.styles.Success
+			}
+			// Force immediate update to refresh torrent list
+			m.updateTorrentStats()
 		}
 		return m, nil
 
@@ -532,6 +554,15 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+// selectedRow returns the row under the cursor, if any.
+func (m Model) selectedRow() (downloads.Row, bool) {
+	if m.selectedIdx < 0 || m.selectedIdx >= len(m.torrentKeys) {
+		return downloads.Row{}, false
+	}
+	row, ok := m.rowByHash[m.torrentKeys[m.selectedIdx]]
+	return row, ok
 }
 
 // handleInputMode processes input in input mode
@@ -561,8 +592,8 @@ func (m Model) handleInputMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, textinput.Blink
 			}
 
-			if err := m.engine.NewMagnet(sanitized); err != nil {
-				m.statusMsg = fmt.Sprintf("Error adding magnet: %v", err)
+			if _, err := m.backend.AddMagnet(sanitized, ""); err != nil {
+				m.statusMsg = "Error adding magnet: " + errorText(err)
 				m.statusStyle = m.styles.Error
 				m.inputMode = true
 				m.textInput.Focus()
@@ -591,8 +622,8 @@ func (m Model) handleInputMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, textinput.Blink
 			}
 
-			if err := m.engine.NewTorrentFile(value); err != nil {
-				m.statusMsg = fmt.Sprintf("Error adding torrent file: %v", err)
+			if _, err := m.backend.AddTorrentFile(value, ""); err != nil {
+				m.statusMsg = "Error adding torrent file: " + errorText(err)
 				m.statusStyle = m.styles.Error
 				m.inputMode = true
 				m.textInput.Focus()
@@ -602,6 +633,7 @@ func (m Model) handleInputMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.statusStyle = m.styles.Success
 		}
 
+		m.updateTorrentStats()
 		return m, nil
 
 	case tea.KeyEsc:
@@ -625,23 +657,20 @@ func (m Model) handleInputMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) buildRows() []table.Row {
 	rows := make([]table.Row, 0, len(m.torrentKeys))
 	for _, key := range m.torrentKeys {
-		t := m.torrents[key]
-		if t == nil {
+		t, ok := m.rowByHash[key]
+		if !ok {
 			continue
 		}
-		status := "Stopped"
-		if t.Started {
-			status = "Active"
-		}
-		if !t.Loaded {
-			status = "Loading..."
+		name := t.Name
+		if name == "" {
+			name = t.InfoHash
 		}
 		rows = append(rows, table.Row{
-			truncate(t.Name, 40),
+			truncate(name, 40),
 			fmt.Sprintf("%.1f%%", t.Percent),
 			formatBytes(t.Size),
 			formatBytes(int64(t.DownloadRate)) + "/s",
-			status,
+			t.Status,
 		})
 	}
 	return rows
@@ -654,29 +683,16 @@ func (m *Model) updateTorrentStats() {
 		currentSelectedInfo = m.torrentKeys[m.selectedIdx]
 	}
 
-	m.torrents = m.engine.GetTorrents()
-
-	newKeys := make([]string, 0, len(m.torrents))
-	for key := range m.torrents {
-		newKeys = append(newKeys, key)
+	rows, events := m.backend.Poll()
+	m.rows = rows
+	m.rowByHash = make(map[string]downloads.Row, len(rows))
+	for _, r := range rows {
+		m.rowByHash[r.InfoHash] = r
 	}
-	// Sort keys by torrent name (ascending)
-	sort.Slice(newKeys, func(i, j int) bool {
-		ai := newKeys[i]
-		aj := newKeys[j]
-		ta := m.torrents[ai]
-		tb := m.torrents[aj]
-		if ta == nil && tb == nil {
-			return ai < aj
-		}
-		if ta == nil {
-			return false
-		}
-		if tb == nil {
-			return true
-		}
-		return strings.ToLower(ta.Name) < strings.ToLower(tb.Name)
-	})
+	newKeys := make([]string, 0, len(rows))
+	for _, r := range rows {
+		newKeys = append(newKeys, r.InfoHash)
+	}
 	m.torrentKeys = newKeys
 
 	if len(m.torrentKeys) == 0 {
@@ -704,6 +720,20 @@ func (m *Model) updateTorrentStats() {
 		m.mainTable.SetCursor(m.selectedIdx)
 	}
 	m.mainTable.SetRows(m.buildRows())
+
+	// Announce finished downloads. Only the latest event is shown; the
+	// desktop shell sends system notifications for the same events.
+	if len(events) > 0 {
+		last := events[len(events)-1]
+		if last.Kind == downloads.EventCompleted {
+			name := last.Name
+			if name == "" {
+				name = last.InfoHash
+			}
+			m.statusMsg = fmt.Sprintf("Download completed: %s", truncate(name, 40))
+			m.statusStyle = m.styles.Success
+		}
+	}
 }
 
 type tickMsg time.Time
@@ -754,70 +784,32 @@ func truncate(s string, max int) string {
 	return runewidth.Truncate(s, max, "...")
 }
 
+// Run starts the terminal UI on the shared downloads manager.
 func Run(configPath string, version string) error {
 	paths := resolvePaths(configPath)
-
-	config, err := loadConfig(paths.ConfigPath)
-	if err != nil {
-		return err
-	}
 
 	// Migrate a database created by older versions next to the launch
 	// directory (./downloads/intunja.db) into the per-user location.
 	if err := migrateLegacyDB(filepath.Join("downloads", "intunja.db"), paths.DBPath); err != nil {
 		return fmt.Errorf("migrate legacy database: %w", err)
 	}
+	// Convert an old engine-config config.json to the shared settings format.
+	if err := migrateLegacyConfig(paths.ConfigPath); err != nil {
+		return fmt.Errorf("migrate config: %w", err)
+	}
 
-	// A saved download directory may no longer exist or be usable (the
-	// volume was unmounted, the folder was deleted, permissions changed).
-	// That must not stop the CLI from starting: fall back to the default
-	// download directory (the user's Downloads folder) and persist it.
-	downloadDir, err := usableDownloadDir(config.DownloadDirectory, []string{
-		paths.DownloadDirectory,
-		filepath.Join(filepath.Dir(paths.ConfigPath), "downloads"),
+	mgr, err := downloads.New(downloads.Config{
+		SettingsPath: paths.ConfigPath,
+		DBPath:       paths.DBPath,
+		TorrentDir:   paths.TorrentStoreDir,
+		DownloadDir:  paths.DownloadDirectory,
 	})
 	if err != nil {
-		return fmt.Errorf("create directory %s: %w", config.DownloadDirectory, err)
+		return fmt.Errorf("start downloads: %s", errorText(err))
 	}
-	if downloadDir != config.DownloadDirectory {
-		log.Printf("download directory %q is unavailable; using %q instead", config.DownloadDirectory, downloadDir)
-		config.DownloadDirectory = downloadDir
-		if err := saveConfig(paths.ConfigPath, config); err != nil {
-			log.Printf("save fallback download directory: %v", err)
-		}
-	}
+	defer func() { _ = mgr.Close() }()
 
-	for _, dir := range []string{config.TorrentStoreDirectory, filepath.Dir(paths.DBPath)} {
-		if dir == "" {
-			continue
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("create directory %s: %w", dir, err)
-		}
-	}
-
-	dirLock, err := engine.AcquireDirLock(filepath.Dir(paths.DBPath))
-	if err != nil {
-		return fmt.Errorf("lock data directory: %w", err)
-	}
-	defer func() { _ = dirLock.Release() }()
-
-	e := engine.New()
-	defer e.Close()
-	persister, err := engine.NewPersister(paths.DBPath)
-	if err != nil {
-		return fmt.Errorf("open database: %w", err)
-	}
-	defer func() { _ = persister.Close() }()
-	e.AttachPersister(persister)
-	defer e.DetachPersister()
-
-	if err := e.Configure(config); err != nil {
-		return fmt.Errorf("failed to configure engine: %w", err)
-	}
-	e.RehydrateFromPersister()
-
-	model := newModel(e, version)
+	model := newModel(mgr, version)
 	program := tea.NewProgram(model, tea.WithAltScreen())
 	if _, err := program.Run(); err != nil {
 		return fmt.Errorf("error running TUI: %w", err)
