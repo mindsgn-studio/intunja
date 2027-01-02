@@ -8,12 +8,14 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/bubbles/progress"
 	"github.com/charmbracelet/bubbles/table"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/mattn/go-runewidth"
 
 	"github.com/mindsgn-studio/intunja/core/engine"
 )
@@ -303,7 +305,7 @@ func (m Model) renderDetailsView() string {
 		return m.styles.Error.Render("Torrent no longer exists\n\nPress [Esc] to go back")
 	}
 
-	title := m.styles.Title.Render("Torrent Details: " + t.Name)
+	title := m.styles.Title.Render("Torrent Details: " + sanitizeText(t.Name))
 
 	info := lipgloss.JoinVertical(
 		lipgloss.Left,
@@ -328,7 +330,7 @@ func (m Model) renderDetailsView() string {
 			if f != nil {
 				info += fmt.Sprintf("  [%.0f%%] %s (%s)\n",
 					f.Percent,
-					filepath.Base(f.Path),
+					truncate(filepath.Base(f.Path), 60),
 					formatBytes(f.Size))
 			}
 		}
@@ -725,11 +727,31 @@ func formatBytes(bytes int64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(bytes)/float64(div), "KMGTPE"[exp])
 }
 
+// sanitizeText removes control and format characters so untrusted torrent
+// names cannot move the terminal cursor, inject escape sequences or add lines.
+func sanitizeText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// truncate strips control characters and truncates by display width, not by
+// bytes, so wide characters and multi-byte text stay intact and aligned.
 func truncate(s string, max int) string {
-	if len(s) <= max {
+	s = sanitizeText(s)
+	if max <= 0 {
+		return ""
+	}
+	if runewidth.StringWidth(s) <= max {
 		return s
 	}
-	return s[:max-3] + "..."
+	if max <= 3 {
+		return runewidth.Truncate(s, max, "")
+	}
+	return runewidth.Truncate(s, max, "...")
 }
 
 func Run(configPath string, version string) error {
@@ -774,7 +796,14 @@ func Run(configPath string, version string) error {
 		}
 	}
 
+	dirLock, err := engine.AcquireDirLock(filepath.Dir(paths.DBPath))
+	if err != nil {
+		return fmt.Errorf("lock data directory: %w", err)
+	}
+	defer func() { _ = dirLock.Release() }()
+
 	e := engine.New()
+	defer e.Close()
 	persister, err := engine.NewPersister(paths.DBPath)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)

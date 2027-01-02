@@ -2524,6 +2524,22 @@ func (msgs Messages) ErrorCreateDataDirectory(detail string) string {
 	return Catalog.Format(msgs.locale, "errorCreateDataDirectory", map[string]any{"detail": detail})
 }
 
+// ErrorDataDirLocked says "Intunja is already using this data directory in another window or process"
+// in the language the app shows.
+//
+// Startup error when another Intunja process holds the data directory lock.
+func ErrorDataDirLocked() string {
+	return Catalog.Say("errorDataDirLocked", nil)
+}
+
+// ErrorDataDirLocked says "Intunja is already using this data directory in another window or process"
+// in the language of msgs.
+//
+// Startup error when another Intunja process holds the data directory lock.
+func (msgs Messages) ErrorDataDirLocked() string {
+	return Catalog.Format(msgs.locale, "errorDataDirLocked", nil)
+}
+
 // ErrorOpenTorrentDatabase says "open torrent database: {detail}"
 // in the language the app shows.
 //

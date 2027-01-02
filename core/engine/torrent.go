@@ -52,6 +52,7 @@ func (torrent *Torrent) updateLoaded(t *torrent.Torrent) {
 	torrent.Size = t.Length()
 	totalChunks := 0
 	totalCompleted := 0
+	var wantedSize, wantedCompleted int64
 
 	tfiles := t.Files()
 	if len(tfiles) > 0 && torrent.Files == nil {
@@ -75,6 +76,9 @@ func (torrent *Torrent) updateLoaded(t *torrent.Torrent) {
 		for _, p := range chunks {
 			if p.Complete {
 				completed++
+				if file.Started {
+					wantedCompleted += p.Bytes
+				}
 			}
 		}
 		file.Completed = completed
@@ -83,12 +87,20 @@ func (torrent *Torrent) updateLoaded(t *torrent.Torrent) {
 
 		totalChunks += file.Chunks
 		totalCompleted += file.Completed
+		if file.Started {
+			wantedSize += file.Size
+		}
 	}
 
-	// Calculate rates and peer counts.
+	// Percent covers only wanted (started) files, so a torrent with a stopped
+	// file can still reach 100% when everything the user wants is complete.
 	now := time.Now()
 	bytes := t.BytesCompleted()
-	torrent.Percent = percent(bytes, torrent.Size)
+	if len(torrent.Files) > 0 && wantedSize > 0 {
+		torrent.Percent = percent(wantedCompleted, wantedSize)
+	} else {
+		torrent.Percent = percent(bytes, torrent.Size)
+	}
 	stats := t.Stats()
 	torrent.Peers = stats.ActivePeers + stats.HalfOpenPeers
 	torrent.Seeders = stats.ConnectedSeeders

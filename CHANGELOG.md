@@ -2,6 +2,32 @@
 
 All notable changes to Intunja are documented here.
 
+## [1.1.13] - 2027-01-02
+
+### Fixed
+
+- Download progress now counts wanted files only, so stopping a file no
+  longer stops the torrent from reaching 100%.
+- Completed downloads free their concurrent download slot and start the next
+  queued torrent. The queue keeps FIFO order, and starting a single file no
+  longer bypasses the queue limit.
+- Settings changes that do not affect the engine (theme, notifications,
+  desktop behaviour) no longer rebuild the torrent client.
+- Saved download directories and per-torrent destinations are stored as
+  resolved absolute paths.
+- Deleting a torrent removes the torrent from the engine before touching its
+  files, removes `.part` files, and removes the stored `.torrent` copy.
+- Failed restores from the database are removed instead of being retried
+  forever, and magnet metadata names are persisted as soon as they arrive.
+- The terminal client closes the engine on exit, strips control characters
+  from torrent names, and truncates by display width.
+- Magnet links opened from the operating system now open the Add dialog for
+  confirmation instead of downloading immediately.
+- Magnet peer hints that point to private, loopback, link-local or unspecified
+  addresses are ignored.
+- A data-directory lock stops two Intunja processes from using the same data
+  directory at once.
+
 ## [1.1.12] - 2027-01-02
 
 ### Fixed

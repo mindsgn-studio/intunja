@@ -409,12 +409,25 @@ func TestDesktopUpdatesDisabledAndErrors(t *testing.T) {
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
-	// Invalid magnet notice through deep link handler is reflected when refreshed.
+	// A magnet from an OS deep link opens the Add dialog and is not added
+	// until the user confirms.
 	a.HandleOpenURL("magnet:?xt=urn:btih:" + desktopHash)
-	a.Refresh()
-	tt.Frame() // signal change from outside a handler may need Frame; no panic expected
+	tt.Frame()
+	if len(m.Snapshot()) != 0 {
+		t.Fatal("deep-link magnet was added without confirmation")
+	}
+	if !tt.HasText("Add torrent") {
+		t.Fatalf("deep-link add dialog missing; texts: %v", tt.Texts())
+	}
+	if err := tt.Click("Add"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !tt.HasText("Torrent added") {
-		t.Fatalf("deep-link add notice missing; texts: %v", tt.Texts())
+		t.Fatalf("deep-link add notice missing after confirmation; texts: %v", tt.Texts())
+	}
+	if len(m.Snapshot()) != 1 {
+		t.Fatalf("torrent count = %d, want 1 after confirmation", len(m.Snapshot()))
 	}
 	a.HandleOpenURL("https://example.com")
 	a.Refresh()

@@ -898,6 +898,11 @@
     }
   },
 
+  "errorDataDirLocked": "Intunja is already using this data directory in another window or process",
+  "@errorDataDirLocked": {
+    "description": "Startup error when another Intunja process holds the data directory lock."
+  },
+
   "errorOpenTorrentDatabase": "open torrent database: {detail}",
   "@errorOpenTorrentDatabase": {
     "description": "Startup error when the torrent database cannot be opened.",

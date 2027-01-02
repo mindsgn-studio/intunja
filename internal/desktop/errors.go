@@ -68,6 +68,8 @@ func downloadsErrorText(e *downloads.Error) string {
 		return locales.ErrorCreateDownloadDirectory(causeText(e))
 	case downloads.CodeCreateDataDirectory:
 		return locales.ErrorCreateDataDirectory(causeText(e))
+	case downloads.CodeDataDirLocked:
+		return locales.ErrorDataDirLocked()
 	case downloads.CodeOpenTorrentDatabase:
 		return locales.ErrorOpenTorrentDatabase(causeText(e))
 	case downloads.CodeConfigureTorrentEngine:
